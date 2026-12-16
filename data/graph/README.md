@@ -1,0 +1,1 @@
+Synthetic road graph and virtual resource definitions belong here.

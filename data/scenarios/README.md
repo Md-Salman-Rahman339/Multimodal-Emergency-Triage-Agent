@@ -1,0 +1,1 @@
+Synthetic academic scenarios belong here; do not store real patient data.
