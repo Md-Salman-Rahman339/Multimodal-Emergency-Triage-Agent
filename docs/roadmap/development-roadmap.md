@@ -1,3 +1,3 @@
 # Development Roadmap
 
-M1 contracts and scaffold; M2 parallel module work; M3 agent integration; M4 UI and human review; M5 measured evaluation; M6 hardening and submission. See `docs/TEAM_GUIDE.md` for task ownership.
+The team-level milestones remain: M1 contracts/scaffold; M2 parallel module work; M3 agent integration; M4 UI and human review; M5 measured evaluation; M6 hardening and submission. The more detailed student learning/build sequence is the [ten-phase implementation plan](implementation-phases.md). These are plans, not completed milestones. See the [team guide](../TEAM_GUIDE.md) for role ownership and review workflow.

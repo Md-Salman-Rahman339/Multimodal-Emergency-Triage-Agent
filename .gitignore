@@ -1,7 +1,5 @@
 .venv/
 venv/
-.env
-.env.*
 !.env.example
 __pycache__/
 *.py[cod]
@@ -31,5 +29,6 @@ experiments/*
 !experiments/.gitkeep
 *.log
 .ipynb_checkpoints/
-.vscode/
 .idea/
+config.bat
+node_modules
