@@ -165,3 +165,248 @@ def style_status_table(df: pd.DataFrame, status_column: str = "status") -> Style
         return f"background-color: {color}22; color: {color}; font-weight: 600;"
 
     return df.style.map(_style_status, subset=[status_column])
+
+
+# ---------------------------------------------------------------------------
+# Evaluation dashboard demo charts (all data is illustrative, not measured)
+# ---------------------------------------------------------------------------
+
+
+def build_wer_demo_chart(df: pd.DataFrame) -> go.Figure:
+    """Bar chart of illustrative Word Error Rate by simulated condition."""
+    fig = go.Figure(
+        go.Bar(
+            x=df["Condition"],
+            y=df["WER (%)"],
+            marker_color="#f59e0b",
+            text=df["WER (%)"],
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{x}<br>WER=%{y}%<extra></extra>",
+        )
+    )
+    _apply_dark_layout(fig, "Word Error Rate by condition (illustrative demo)")
+    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_yaxes(
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.14)",
+        zeroline=False,
+        range=[0, float(df["WER (%)"].max()) + 6],
+        title_text="WER (%)",
+        tickfont=dict(color="#94a3b8"),
+    )
+    return fig
+
+
+def build_entity_f1_demo_chart(df: pd.DataFrame) -> go.Figure:
+    """Grouped bar chart of illustrative precision / recall / F1."""
+    fig = go.Figure()
+    for metric, color in (
+        ("Precision", "#38bdf8"),
+        ("Recall", "#a78bfa"),
+        ("F1", "#22c55e"),
+    ):
+        fig.add_trace(
+            go.Bar(
+                name=metric,
+                x=df["Entity"],
+                y=df[metric],
+                marker_color=color,
+                hovertemplate="%{x}<br>" + metric + "=%{y}<extra></extra>",
+            )
+        )
+    _apply_dark_layout(
+        fig, "Entity extraction Precision / Recall / F1 (illustrative demo)", height=320
+    )
+    fig.update_layout(
+        barmode="group",
+        showlegend=True,
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.0,
+            xanchor="right",
+            x=1.0,
+            font=dict(color="#cbd5e1", size=11),
+        ),
+        margin=dict(l=10, r=10, t=72, b=10),
+        bargap=0.25,
+    )
+    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_yaxes(
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.14)",
+        zeroline=False,
+        range=[0, 1.05],
+        title_text="Score",
+        tickfont=dict(color="#94a3b8"),
+    )
+    return fig
+
+
+def build_route_cost_demo_chart(df: pd.DataFrame) -> go.Figure:
+    """Bar chart of illustrative route cost by scenario."""
+    values = df["Route cost (km, illustrative)"]
+    fig = go.Figure(
+        go.Bar(
+            x=df["Scenario"],
+            y=values,
+            marker_color="#3b82f6",
+            text=values,
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{x}<br>cost=%{y} km<extra></extra>",
+        )
+    )
+    _apply_dark_layout(fig, "Route cost by scenario (illustrative demo)")
+    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_yaxes(
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.14)",
+        zeroline=False,
+        range=[0, float(values.max()) + 2],
+        title_text="Route cost (km, illustrative)",
+        tickfont=dict(color="#94a3b8"),
+    )
+    return fig
+
+
+def build_astar_dijkstra_demo_chart(df: pd.DataFrame) -> go.Figure:
+    """Grouped bar chart comparing illustrative nodes explored by A* and Dijkstra."""
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            name="A* (planned)",
+            x=df["Scenario"],
+            y=df["A* nodes explored"],
+            marker_color="#22c55e",
+            hovertemplate="%{x}<br>A* nodes=%{y}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            name="Dijkstra (planned)",
+            x=df["Scenario"],
+            y=df["Dijkstra nodes explored"],
+            marker_color="#f59e0b",
+            hovertemplate="%{x}<br>Dijkstra nodes=%{y}<extra></extra>",
+        )
+    )
+    _apply_dark_layout(
+        fig, "Nodes explored: A* vs. Dijkstra (illustrative demo)", height=320
+    )
+    fig.update_layout(
+        barmode="group",
+        showlegend=True,
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.0,
+            xanchor="right",
+            x=1.0,
+            font=dict(color="#cbd5e1", size=11),
+        ),
+        margin=dict(l=10, r=10, t=72, b=10),
+        bargap=0.25,
+    )
+    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_yaxes(
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.14)",
+        zeroline=False,
+        title_text="Nodes explored (illustrative)",
+        tickfont=dict(color="#94a3b8"),
+    )
+    return fig
+
+
+def build_tool_call_demo_chart(df: pd.DataFrame) -> go.Figure:
+    """Horizontal bar chart of illustrative tool-call accuracy."""
+    values = df["Accuracy (%)"]
+    fig = go.Figure(
+        go.Bar(
+            x=values,
+            y=df["Tool / step"],
+            orientation="h",
+            marker_color="#38bdf8",
+            text=values,
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{y}<br>accuracy=%{x}%<extra></extra>",
+        )
+    )
+    _apply_dark_layout(fig, "Tool-call accuracy (illustrative demo)")
+    fig.update_xaxes(
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.14)",
+        zeroline=False,
+        range=[0, 108],
+        title_text="Accuracy (%)",
+        tickfont=dict(color="#94a3b8"),
+    )
+    fig.update_yaxes(
+        showgrid=False,
+        autorange="reversed",
+        tickfont=dict(color="#cbd5e1"),
+    )
+    return fig
+
+
+def build_latency_demo_chart(df: pd.DataFrame) -> go.Figure:
+    """Horizontal bar chart of illustrative processing latency by stage."""
+    values = df["Latency (seconds, illustrative)"]
+    fig = go.Figure(
+        go.Bar(
+            x=values,
+            y=df["Stage"],
+            orientation="h",
+            marker_color="#a78bfa",
+            text=values,
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{y}<br>latency=%{x} s<extra></extra>",
+        )
+    )
+    _apply_dark_layout(fig, "Processing latency by stage (illustrative demo)")
+    fig.update_xaxes(
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.14)",
+        zeroline=False,
+        range=[0, float(values.max()) + 0.5],
+        title_text="Seconds (illustrative)",
+        tickfont=dict(color="#94a3b8"),
+    )
+    fig.update_yaxes(
+        showgrid=False,
+        autorange="reversed",
+        tickfont=dict(color="#cbd5e1"),
+    )
+    return fig
+
+
+def build_safety_failures_demo_chart(df: pd.DataFrame) -> go.Figure:
+    """Bar chart of illustrative safety-failure counts by category."""
+    values = df["Count (illustrative demo)"]
+    fig = go.Figure(
+        go.Bar(
+            x=df["Failure category"],
+            y=values,
+            marker_color="#ef4444",
+            text=values,
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{x}<br>count=%{y}<extra></extra>",
+        )
+    )
+    _apply_dark_layout(fig, "Safety failures tracked (illustrative demo)")
+    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_yaxes(
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.14)",
+        zeroline=False,
+        dtick=1,
+        range=[0, float(values.max()) + 1],
+        title_text="Count (illustrative)",
+        tickfont=dict(color="#94a3b8"),
+    )
+    return fig

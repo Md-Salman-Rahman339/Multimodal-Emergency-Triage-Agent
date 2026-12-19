@@ -477,3 +477,133 @@ def simulate_route(
         )
         points.append((round(lat, 6), round(lon, 6)))
     return points
+
+
+# ---------------------------------------------------------------------------
+# Simulated hospital filtering and ranking (deterministic, no real dispatch)
+# ---------------------------------------------------------------------------
+
+DEFAULT_REQUIRED_FACILITIES: tuple[str, ...] = ("Emergency",)
+
+
+def parse_facilities(facilities_text: str) -> list[str]:
+    """Split a semicolon-separated facilities string into a clean list."""
+    return [
+        part.strip()
+        for part in str(facilities_text or "").split(";")
+        if part.strip()
+    ]
+
+
+def all_facility_options(hospitals_df: pd.DataFrame) -> list[str]:
+    """Return the sorted unique facility names present in the dataset."""
+    names: set[str] = set()
+    if "facilities" not in hospitals_df.columns:
+        return []
+    for value in hospitals_df["facilities"]:
+        names.update(parse_facilities(value))
+    return sorted(names)
+
+
+def prepare_hospital_options(
+    hospitals_df: pd.DataFrame,
+    emergency_lat: float,
+    emergency_lon: float,
+    required_facilities: list[str],
+) -> pd.DataFrame:
+    """Add deterministic eligibility checks, travel time, and explanations."""
+    df = hospitals_df.copy()
+    if df.empty:
+        for column in (
+            "ed_open",
+            "capacity_ok",
+            "facilities_ok",
+            "eligible",
+            "travel_km",
+            "eta_minutes",
+            "eligibility",
+            "explanation",
+        ):
+            df[column] = pd.Series(dtype="object")
+        return df
+
+    required = [str(item).strip() for item in required_facilities if str(item).strip()]
+    df["facility_list"] = df["facilities"].apply(parse_facilities)
+    df["ed_open"] = (
+        df["emergency_department_status"]
+        .astype(str)
+        .str.strip()
+        .str.lower()
+        .eq("open")
+    )
+    df["_capacity_num"] = (
+        pd.to_numeric(df["available_capacity"], errors="coerce").fillna(0).astype(int)
+    )
+    df["capacity_ok"] = df["_capacity_num"] > 0
+
+    def _has_required(facility_list: list[str]) -> bool:
+        have = {item.lower() for item in facility_list}
+        return all(req.lower() in have for req in required)
+
+    df["facilities_ok"] = df["facility_list"].apply(_has_required)
+    df["eligible"] = df["ed_open"] & df["capacity_ok"] & df["facilities_ok"]
+
+    distances = [
+        haversine_km(float(lat), float(lon), emergency_lat, emergency_lon)
+        for lat, lon in zip(df["latitude"], df["longitude"])
+    ]
+    df["travel_km"] = [
+        round(d * ILLUSTRATIVE_ROAD_FACTOR, 1) for d in distances
+    ]
+    df["eta_minutes"] = [
+        round((d * ILLUSTRATIVE_ROAD_FACTOR) / ILLUSTRATIVE_SPEED_KMH * 60, 1)
+        for d in distances
+    ]
+
+    eligibility: list[str] = []
+    explanations: list[str] = []
+    for _, row in df.iterrows():
+        ed_ok = bool(row["ed_open"])
+        cap_ok = bool(row["capacity_ok"])
+        fac_ok = bool(row["facilities_ok"])
+        capacity = int(row["_capacity_num"])
+        missing = [
+            req
+            for req in required
+            if req.lower() not in {f.lower() for f in row["facility_list"]}
+        ]
+        if ed_ok and cap_ok and fac_ok:
+            eligibility.append("Eligible")
+            explanations.append(
+                f"Eligible: ED is Open, {capacity} bed(s) available, "
+                "required facilities present."
+            )
+        else:
+            reasons: list[str] = []
+            if not ed_ok:
+                reasons.append(
+                    f"ED status is {row['emergency_department_status']} (not Open)"
+                )
+            if not cap_ok:
+                reasons.append(f"available capacity is {capacity} (must be > 0)")
+            if not fac_ok:
+                reasons.append("missing required facilities: " + ", ".join(missing))
+            eligibility.append("Ineligible")
+            explanations.append("Excluded: " + "; ".join(reasons))
+
+    df["eligibility"] = eligibility
+    df["explanation"] = explanations
+    return df.drop(columns=["_capacity_num"])
+
+
+def rank_eligible_hospitals(prepared_df: pd.DataFrame) -> pd.DataFrame:
+    """Return only eligible hospitals, ranked by illustrative travel time.
+
+    Tie-break: hospital_id (ascending).
+    """
+    if prepared_df.empty:
+        return prepared_df
+    eligible = prepared_df[prepared_df["eligible"]].copy()
+    if eligible.empty:
+        return eligible
+    return eligible.sort_values(["eta_minutes", "hospital_id"]).reset_index(drop=True)

@@ -297,6 +297,9 @@ _BADGE_KIND: dict[str, str] = {
     "Pending Human Review": "pending",
     "Edits Saved": "pending",
     "Reviewed by Operator": "available",
+    "Pending Review": "pending",
+    "Approved": "available",
+    "Rejected": "critical",
 }
 
 
