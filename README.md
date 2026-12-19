@@ -6,6 +6,8 @@ An academic project blueprint and early Python scaffold for exploring Bangla tex
 
 ## Visual MVP (Stage 1 — Streamlit)
 
+**Live app:** <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
+
 A working, self-contained Streamlit visual prototype lives in [`visual-mvp/`](visual-mvp/README.md).
 It demonstrates the simulated six-page workflow: Emergency Control Center, Emergency Input & Audio Processing, Patient Information Extraction, Ambulance Routing & Optimization, Hospital Recommendation, and AI Evaluation Dashboard.
 
