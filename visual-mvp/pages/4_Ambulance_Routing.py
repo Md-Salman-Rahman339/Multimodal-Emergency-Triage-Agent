@@ -10,7 +10,6 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
-
 from utils.data_loader import load_ambulances, load_emergency_cases
 from utils.layout import (
     render_empty_state,
@@ -45,9 +44,7 @@ if ambulances_df.empty:
 
 submitted_cases = st.session_state.get("submitted_cases", [])
 extraction_records = st.session_state.get("extraction_records", {})
-emergency = resolve_emergency_location(
-    submitted_cases, extraction_records, cases_df
-)
+emergency = resolve_emergency_location(submitted_cases, extraction_records, cases_df)
 
 render_section_title("Simulated Emergency Location")
 st.markdown(
@@ -181,9 +178,7 @@ st.warning(
     "A* and Dijkstra routing algorithms are NOT implemented in this MVP. "
     "The comparison below is a clearly-labelled placeholder."
 )
-illustrative_cost = (
-    f"{selected['route_cost_km']:.1f}" if selected is not None else "—"
-)
+illustrative_cost = f"{selected['route_cost_km']:.1f}" if selected is not None else "—"
 comparison_df = pd.DataFrame(
     [
         {

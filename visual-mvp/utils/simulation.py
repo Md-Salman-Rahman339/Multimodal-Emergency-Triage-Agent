@@ -13,9 +13,7 @@ from datetime import datetime
 
 import pandas as pd
 
-EXAMPLE_EMERGENCY_TEXT = (
-    "আমার বাবা হঠাৎ বুকে ব্যথা নিয়ে পড়ে গেছেন। আমরা মিরপুর ১০ নম্বরে আছি।"
-)
+EXAMPLE_EMERGENCY_TEXT = "আমার বাবা হঠাৎ বুকে ব্যথা নিয়ে পড়ে গেছেন। আমরা মিরপুর ১০ নম্বরে আছি।"
 
 NEW_CASE_STATUS = "Awaiting Human Review"
 
@@ -286,9 +284,7 @@ def illustrative_confidence(fields: dict[str, str]) -> int:
     how many fields were matched.
     """
     total = len(FIELD_LABELS)
-    present = sum(
-        1 for key in FIELD_LABELS if not _is_missing_value(fields.get(key))
-    )
+    present = sum(1 for key in FIELD_LABELS if not _is_missing_value(fields.get(key)))
     return round(100 * present / total) if total else 0
 
 
@@ -414,12 +410,10 @@ def prepare_ambulance_options(
 
     distances = [
         haversine_km(float(lat), float(lon), emergency_lat, emergency_lon)
-        for lat, lon in zip(df["latitude"], df["longitude"])
+        for lat, lon in zip(df["latitude"], df["longitude"], strict=True)
     ]
     df["distance_km"] = [round(d, 1) for d in distances]
-    df["route_cost_km"] = [
-        round(d * ILLUSTRATIVE_ROAD_FACTOR, 1) for d in distances
-    ]
+    df["route_cost_km"] = [round(d * ILLUSTRATIVE_ROAD_FACTOR, 1) for d in distances]
     df["eta_minutes"] = [
         round((d * ILLUSTRATIVE_ROAD_FACTOR) / ILLUSTRATIVE_SPEED_KMH * 60, 1)
         for d in distances
@@ -465,16 +459,8 @@ def simulate_route(
     points: list[tuple[float, float]] = []
     for i in range(steps + 1):
         t = i / steps
-        lat = (
-            (1 - t) ** 2 * start_lat
-            + 2 * (1 - t) * t * control_lat
-            + t**2 * end_lat
-        )
-        lon = (
-            (1 - t) ** 2 * start_lon
-            + 2 * (1 - t) * t * control_lon
-            + t**2 * end_lon
-        )
+        lat = (1 - t) ** 2 * start_lat + 2 * (1 - t) * t * control_lat + t**2 * end_lat
+        lon = (1 - t) ** 2 * start_lon + 2 * (1 - t) * t * control_lon + t**2 * end_lon
         points.append((round(lat, 6), round(lon, 6)))
     return points
 
@@ -489,9 +475,7 @@ DEFAULT_REQUIRED_FACILITIES: tuple[str, ...] = ("Emergency",)
 def parse_facilities(facilities_text: str) -> list[str]:
     """Split a semicolon-separated facilities string into a clean list."""
     return [
-        part.strip()
-        for part in str(facilities_text or "").split(";")
-        if part.strip()
+        part.strip() for part in str(facilities_text or "").split(";") if part.strip()
     ]
 
 
@@ -530,11 +514,7 @@ def prepare_hospital_options(
     required = [str(item).strip() for item in required_facilities if str(item).strip()]
     df["facility_list"] = df["facilities"].apply(parse_facilities)
     df["ed_open"] = (
-        df["emergency_department_status"]
-        .astype(str)
-        .str.strip()
-        .str.lower()
-        .eq("open")
+        df["emergency_department_status"].astype(str).str.strip().str.lower().eq("open")
     )
     df["_capacity_num"] = (
         pd.to_numeric(df["available_capacity"], errors="coerce").fillna(0).astype(int)
@@ -550,11 +530,9 @@ def prepare_hospital_options(
 
     distances = [
         haversine_km(float(lat), float(lon), emergency_lat, emergency_lon)
-        for lat, lon in zip(df["latitude"], df["longitude"])
+        for lat, lon in zip(df["latitude"], df["longitude"], strict=True)
     ]
-    df["travel_km"] = [
-        round(d * ILLUSTRATIVE_ROAD_FACTOR, 1) for d in distances
-    ]
+    df["travel_km"] = [round(d * ILLUSTRATIVE_ROAD_FACTOR, 1) for d in distances]
     df["eta_minutes"] = [
         round((d * ILLUSTRATIVE_ROAD_FACTOR) / ILLUSTRATIVE_SPEED_KMH * 60, 1)
         for d in distances

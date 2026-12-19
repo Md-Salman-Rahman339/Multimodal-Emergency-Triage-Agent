@@ -44,7 +44,7 @@ ENTITY_F1_DEMO = pd.DataFrame(
         "Precision": _ENTITY_PRECISION,
         "Recall": _ENTITY_RECALL,
         "F1": [
-            _f1(p, r) for p, r in zip(_ENTITY_PRECISION, _ENTITY_RECALL)
+            _f1(p, r) for p, r in zip(_ENTITY_PRECISION, _ENTITY_RECALL, strict=True)
         ],
     }
 )

@@ -50,9 +50,8 @@ def build_routing_map(
         status = str(row.get("status", "")).strip()
         color = _STATUS_COLORS.get(status.lower(), _DEFAULT_COLOR)
         ambulance_id = str(row.get("ambulance_id", ""))
-        is_selected = (
-            selected_ambulance_id is not None
-            and ambulance_id == str(selected_ambulance_id)
+        is_selected = selected_ambulance_id is not None and ambulance_id == str(
+            selected_ambulance_id
         )
 
         popup_html = (

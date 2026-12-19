@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
-
 from utils.layout import (
     render_empty_state,
     render_page_header,

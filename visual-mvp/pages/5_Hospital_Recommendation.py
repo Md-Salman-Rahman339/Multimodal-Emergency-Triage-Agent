@@ -9,9 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import pandas as pd
 import streamlit as st
-
 from utils.data_loader import load_emergency_cases, load_hospitals
 from utils.layout import (
     render_empty_state,
@@ -47,9 +45,7 @@ if hospitals_df.empty:
 
 submitted_cases = st.session_state.get("submitted_cases", [])
 extraction_records = st.session_state.get("extraction_records", {})
-emergency = resolve_emergency_location(
-    submitted_cases, extraction_records, cases_df
-)
+emergency = resolve_emergency_location(submitted_cases, extraction_records, cases_df)
 scenario_key = (
     submitted_cases[-1]["case_id"]
     if submitted_cases
@@ -71,9 +67,7 @@ st.caption(
 # ---------------------------------------------------------------------------
 facility_options = all_facility_options(hospitals_df)
 default_required = [
-    facility
-    for facility in DEFAULT_REQUIRED_FACILITIES
-    if facility in facility_options
+    facility for facility in DEFAULT_REQUIRED_FACILITIES if facility in facility_options
 ] or facility_options[:1]
 
 required_facilities = st.multiselect(
@@ -135,9 +129,7 @@ st.dataframe(
 )
 
 render_section_title("Eligibility Explanations")
-explanation_table = prepared[
-    ["hospital_name", "eligibility", "explanation"]
-].rename(
+explanation_table = prepared[["hospital_name", "eligibility", "explanation"]].rename(
     columns={
         "hospital_name": "Hospital",
         "eligibility": "Eligibility",
@@ -217,7 +209,9 @@ st.markdown(
 # ---------------------------------------------------------------------------
 render_section_title("Alternative Eligible Hospitals")
 if alternatives.empty:
-    render_empty_state("No alternative eligible hospitals for the current requirements.")
+    render_empty_state(
+        "No alternative eligible hospitals for the current requirements."
+    )
 else:
     alt_table = alternatives[
         [

@@ -6,7 +6,6 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
-
 BLOCKED_SUFFIXES = {
     ".sqlite",
     ".sqlite3",

@@ -219,9 +219,7 @@ def render_safety_notice() -> None:
 
 def render_page_header(title: str, subtitle: str = "") -> None:
     """Render the consistent page header (title + optional subtitle)."""
-    subtitle_html = (
-        f'<p class="page-subtitle">{subtitle}</p>' if subtitle else ""
-    )
+    subtitle_html = f'<p class="page-subtitle">{subtitle}</p>' if subtitle else ""
     st.markdown(
         '<div class="page-header">'
         f'<h1 class="page-title">{title}</h1>'

@@ -7,7 +7,6 @@ result. Nothing here is a claim about achieved accuracy or clinical validity.
 from __future__ import annotations
 
 import streamlit as st
-
 from utils.evaluation import (
     ASTAR_DIJKSTRA_DEMO,
     DEMO_DISCLAIMER,

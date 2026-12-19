@@ -37,9 +37,7 @@ def compute_dashboard_metrics(
         "available_ambulances": _count_status(ambulances_df["status"], "Available"),
         "busy_ambulances": _count_status(ambulances_df["status"], "Busy"),
         "total_hospitals": int(len(hospitals_df)),
-        "awaiting_review": _count_status(
-            cases_df["status"], "Awaiting Human Review"
-        ),
+        "awaiting_review": _count_status(cases_df["status"], "Awaiting Human Review"),
     }
 
 

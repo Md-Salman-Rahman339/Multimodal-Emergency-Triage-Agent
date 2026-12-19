@@ -11,7 +11,6 @@ from datetime import datetime
 
 import pandas as pd
 import streamlit as st
-
 from utils.layout import (
     render_empty_state,
     render_metric_card,
@@ -145,15 +144,11 @@ render_section_title("Operator Review & Edit")
 with st.form(f"extraction_form_{case_id}", border=True):
     edit_col_1, edit_col_2 = st.columns(2)
     with edit_col_1:
-        location_value = st.text_input(
-            "Location", key=f"extract_{case_id}_location"
-        )
+        location_value = st.text_input("Location", key=f"extract_{case_id}_location")
         symptoms_value = st.text_input(
             "Reported symptoms", key=f"extract_{case_id}_symptoms"
         )
-        age_value = st.text_input(
-            "Age (or 'Unknown')", key=f"extract_{case_id}_age"
-        )
+        age_value = st.text_input("Age (or 'Unknown')", key=f"extract_{case_id}_age")
     with edit_col_2:
         consciousness_value = st.selectbox(
             "Consciousness",

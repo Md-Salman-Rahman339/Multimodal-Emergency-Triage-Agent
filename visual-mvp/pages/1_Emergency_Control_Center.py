@@ -7,7 +7,6 @@ renders metric cards, Plotly charts, and an interactive recent-activity table.
 from __future__ import annotations
 
 import streamlit as st
-
 from utils.dashboard import compute_dashboard_metrics, get_recent_cases
 from utils.data_loader import load_ambulances, load_emergency_cases, load_hospitals
 from utils.layout import (
@@ -100,9 +99,7 @@ with right:
     if cases_df.empty:
         render_empty_state("No emergency case data in data/emergency_cases.csv.")
     else:
-        st.plotly_chart(
-            build_case_status_chart(cases_df), theme=None, width="stretch"
-        )
+        st.plotly_chart(build_case_status_chart(cases_df), theme=None, width="stretch")
 
 # ---------------------------------------------------------------------------
 # Recent emergency activity

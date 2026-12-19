@@ -166,5 +166,6 @@ if __name__ == "__main__":
             for problem in problems:
                 print(f"       - {problem}")
         else:
-            print(f"[OK]   {name}: rows={summary['rows']}, columns={len(summary['columns'])}")
+            column_count = len(summary["columns"])
+            print(f"[OK]   {name}: rows={summary['rows']}, columns={column_count}")
     print("=== Result:", "ALL VALID" if all_ok else "PROBLEMS FOUND", "===")
