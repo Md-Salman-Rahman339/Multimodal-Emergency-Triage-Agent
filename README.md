@@ -4,6 +4,21 @@ An academic project blueprint and early Python scaffold for exploring Bangla tex
 
 > **Academic simulation only.** This project is not a medical device or clinical decision system. It must not be used for real emergencies, diagnosis, dispatch, or real patient data. Resources, road networks, scenarios, and outputs are synthetic. Human review is required for important recommendations.
 
+## Visual MVP (Stage 1 — Streamlit)
+
+A working, self-contained Streamlit visual prototype lives in [`visual-mvp/`](visual-mvp/README.md).
+It demonstrates the simulated six-page workflow: Emergency Control Center, Emergency Input & Audio Processing, Patient Information Extraction, Ambulance Routing & Optimization, Hospital Recommendation, and AI Evaluation Dashboard.
+
+```powershell
+cd visual-mvp
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+See [`visual-mvp/README.md`](visual-mvp/README.md) for full setup, page descriptions, simulation limitations, and Streamlit Community Cloud deployment steps.
+
 ## Current Status
 
 The repository is at scaffold stage. Package directories and dependency metadata exist, but the application modules, API routes, database, dashboard, algorithms, RAG pipeline, ASR integration, and evaluation harness are not implemented. The Streamlit entry point and utility scripts contain TODO placeholders. The only current unit test checks that `triage` imports. See [verified project status](docs/project-status.md).

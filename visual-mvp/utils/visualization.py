@@ -98,14 +98,20 @@ def build_ambulance_status_chart(ambulances_df: pd.DataFrame) -> go.Figure:
         )
     )
     _apply_dark_layout(fig, title)
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_xaxes(
+        showgrid=False,
+        automargin=True,
+        title_text="Status",
+        tickfont=dict(color="#cbd5e1"),
+    )
     fig.update_yaxes(
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         dtick=1,
         range=[0, max(values) + 1],
-        title_text="Ambulances",
+        title_text="Number of ambulances",
         tickfont=dict(color="#94a3b8"),
     )
     return fig
@@ -142,14 +148,17 @@ def build_case_status_chart(cases_df: pd.DataFrame) -> go.Figure:
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         dtick=1,
         range=[0, max(values) + 1],
-        title_text="Cases",
+        title_text="Number of cases",
         tickfont=dict(color="#94a3b8"),
     )
     fig.update_yaxes(
         showgrid=False,
         autorange="reversed",
+        automargin=True,
+        title_text="Status",
         tickfont=dict(color="#cbd5e1"),
     )
     return fig
@@ -186,11 +195,18 @@ def build_wer_demo_chart(df: pd.DataFrame) -> go.Figure:
         )
     )
     _apply_dark_layout(fig, "Word Error Rate by condition (illustrative demo)")
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_xaxes(
+        showgrid=False,
+        automargin=True,
+        tickangle=-15,
+        title_text="Audio condition (illustrative demo)",
+        tickfont=dict(color="#cbd5e1"),
+    )
     fig.update_yaxes(
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         range=[0, float(df["WER (%)"].max()) + 6],
         title_text="WER (%)",
         tickfont=dict(color="#94a3b8"),
@@ -232,13 +248,19 @@ def build_entity_f1_demo_chart(df: pd.DataFrame) -> go.Figure:
         margin=dict(l=10, r=10, t=72, b=10),
         bargap=0.25,
     )
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_xaxes(
+        showgrid=False,
+        automargin=True,
+        title_text="Extracted field",
+        tickfont=dict(color="#cbd5e1"),
+    )
     fig.update_yaxes(
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         range=[0, 1.05],
-        title_text="Score",
+        title_text="Score (0–1)",
         tickfont=dict(color="#94a3b8"),
     )
     return fig
@@ -259,13 +281,20 @@ def build_route_cost_demo_chart(df: pd.DataFrame) -> go.Figure:
         )
     )
     _apply_dark_layout(fig, "Route cost by scenario (illustrative demo)")
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_xaxes(
+        showgrid=False,
+        automargin=True,
+        tickangle=-15,
+        title_text="Simulated scenario",
+        tickfont=dict(color="#cbd5e1"),
+    )
     fig.update_yaxes(
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         range=[0, float(values.max()) + 2],
-        title_text="Route cost (km, illustrative)",
+        title_text="Route cost (km, illustrative demo)",
         tickfont=dict(color="#94a3b8"),
     )
     return fig
@@ -309,12 +338,19 @@ def build_astar_dijkstra_demo_chart(df: pd.DataFrame) -> go.Figure:
         margin=dict(l=10, r=10, t=72, b=10),
         bargap=0.25,
     )
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_xaxes(
+        showgrid=False,
+        automargin=True,
+        tickangle=-15,
+        title_text="Simulated scenario",
+        tickfont=dict(color="#cbd5e1"),
+    )
     fig.update_yaxes(
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
-        title_text="Nodes explored (illustrative)",
+        automargin=True,
+        title_text="Nodes explored (illustrative demo)",
         tickfont=dict(color="#94a3b8"),
     )
     return fig
@@ -340,6 +376,7 @@ def build_tool_call_demo_chart(df: pd.DataFrame) -> go.Figure:
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         range=[0, 108],
         title_text="Accuracy (%)",
         tickfont=dict(color="#94a3b8"),
@@ -347,6 +384,8 @@ def build_tool_call_demo_chart(df: pd.DataFrame) -> go.Figure:
     fig.update_yaxes(
         showgrid=False,
         autorange="reversed",
+        automargin=True,
+        title_text="Tool / step",
         tickfont=dict(color="#cbd5e1"),
     )
     return fig
@@ -372,13 +411,16 @@ def build_latency_demo_chart(df: pd.DataFrame) -> go.Figure:
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         range=[0, float(values.max()) + 0.5],
-        title_text="Seconds (illustrative)",
+        title_text="Seconds (illustrative demo)",
         tickfont=dict(color="#94a3b8"),
     )
     fig.update_yaxes(
         showgrid=False,
         autorange="reversed",
+        automargin=True,
+        title_text="Pipeline stage",
         tickfont=dict(color="#cbd5e1"),
     )
     return fig
@@ -399,14 +441,21 @@ def build_safety_failures_demo_chart(df: pd.DataFrame) -> go.Figure:
         )
     )
     _apply_dark_layout(fig, "Safety failures tracked (illustrative demo)")
-    fig.update_xaxes(showgrid=False, tickfont=dict(color="#cbd5e1"))
+    fig.update_xaxes(
+        showgrid=False,
+        automargin=True,
+        tickangle=-10,
+        title_text="Failure category",
+        tickfont=dict(color="#cbd5e1"),
+    )
     fig.update_yaxes(
         showgrid=True,
         gridcolor="rgba(148,163,184,0.14)",
         zeroline=False,
+        automargin=True,
         dtick=1,
         range=[0, float(values.max()) + 1],
-        title_text="Count (illustrative)",
+        title_text="Count (illustrative demo)",
         tickfont=dict(color="#94a3b8"),
     )
     return fig

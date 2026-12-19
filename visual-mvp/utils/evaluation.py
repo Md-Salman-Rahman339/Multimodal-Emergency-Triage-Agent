@@ -26,10 +26,10 @@ def _f1(precision: float, recall: float) -> float:
 WER_DEMO = pd.DataFrame(
     {
         "Condition": [
-            "Bangla clean (demo)",
-            "Bangla noisy (demo)",
-            "English clean (demo)",
-            "Mixed language (demo)",
+            "Bangla clean",
+            "Bangla noisy",
+            "English clean",
+            "Mixed language",
         ],
         "WER (%)": [14.0, 27.5, 9.0, 21.0],
     }
@@ -53,10 +53,10 @@ ENTITY_F1_DEMO = pd.DataFrame(
 ROUTE_COST_DEMO = pd.DataFrame(
     {
         "Scenario": [
-            "Mirpur -> Dhanmondi",
-            "Gulshan -> Motijheel",
-            "Uttara -> Tejgaon",
-            "Banani -> Lalbagh",
+            "Mirpur → Dhanmondi",
+            "Gulshan → Motijheel",
+            "Uttara → Tejgaon",
+            "Banani → Lalbagh",
         ],
         "Route cost (km, illustrative)": [6.4, 7.8, 13.9, 6.1],
     }
@@ -66,10 +66,10 @@ ROUTE_COST_DEMO = pd.DataFrame(
 ASTAR_DIJKSTRA_DEMO = pd.DataFrame(
     {
         "Scenario": [
-            "Mirpur -> Dhanmondi",
-            "Gulshan -> Motijheel",
-            "Uttara -> Tejgaon",
-            "Banani -> Lalbagh",
+            "Mirpur → Dhanmondi",
+            "Gulshan → Motijheel",
+            "Uttara → Tejgaon",
+            "Banani → Lalbagh",
         ],
         "A* nodes explored": [18, 22, 34, 19],
         "Dijkstra nodes explored": [41, 48, 72, 39],
