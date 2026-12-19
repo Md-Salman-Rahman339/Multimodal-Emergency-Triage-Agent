@@ -294,6 +294,9 @@ _BADGE_KIND: dict[str, str] = {
     "Dispatched": "neutral",
     "In Transit": "neutral",
     "Resolved": "available",
+    "Pending Human Review": "pending",
+    "Edits Saved": "pending",
+    "Reviewed by Operator": "available",
 }
 
 
@@ -306,4 +309,16 @@ def status_badge_html(text: str) -> str:
 def render_status_badges(items: list[str]) -> None:
     """Render a row of coloured status badge chips (used as a legend/key)."""
     badges = "".join(status_badge_html(item) for item in items)
+    st.markdown(f'<div class="badge-row">{badges}</div>', unsafe_allow_html=True)
+
+
+def render_missing_fields(fields: list[str]) -> None:
+    """Render yellow chips for missing fields, or a green 'None missing' chip."""
+    if not fields:
+        badges = '<span class="status-badge status-available">None missing</span>'
+    else:
+        badges = "".join(
+            f'<span class="status-badge status-pending">{field}</span>'
+            for field in fields
+        )
     st.markdown(f'<div class="badge-row">{badges}</div>', unsafe_allow_html=True)
