@@ -129,6 +129,72 @@ _GLOBAL_CSS = """
     border: 1px solid rgba(148, 163, 184, 0.35);
 }
 
+/* Metric cards */
+.metric-card {
+    border: 1px solid rgba(148, 163, 184, 0.20);
+    border-left: 4px solid #3b82f6;
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+    background: rgba(17, 26, 46, 0.85);
+    min-height: 98px;
+}
+.metric-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #94a3b8;
+}
+.metric-value {
+    font-size: 1.9rem;
+    font-weight: 700;
+    line-height: 1.15;
+    margin-top: 0.25rem;
+    color: #f1f5f9;
+}
+.metric-caption {
+    font-size: 0.73rem;
+    color: #7c8aa0;
+    margin-top: 0.3rem;
+}
+.metric-neutral { border-left-color: #3b82f6; }
+.metric-neutral .metric-value { color: #f1f5f9; }
+.metric-available { border-left-color: #22c55e; }
+.metric-available .metric-value { color: #4ade80; }
+.metric-warning { border-left-color: #f59e0b; }
+.metric-warning .metric-value { color: #fbbf24; }
+.metric-pending { border-left-color: #facc15; }
+.metric-pending .metric-value { color: #facc15; }
+.metric-critical { border-left-color: #ef4444; }
+.metric-critical .metric-value { color: #f87171; }
+
+/* Section heading */
+.section-title {
+    font-size: 1.02rem;
+    font-weight: 600;
+    color: #e2e8f0;
+    margin: 0.1rem 0 0.45rem 0;
+}
+
+/* Empty state */
+.empty-state {
+    border: 1px dashed rgba(148, 163, 184, 0.35);
+    border-radius: 10px;
+    padding: 1.1rem 1.2rem;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 0.88rem;
+    background: rgba(30, 41, 59, 0.25);
+}
+
+/* Row of status badge chips */
+.badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0.15rem 0 0.6rem 0;
+}
+
 /* Slightly tighter top padding for the main content */
 .block-container { padding-top: 2rem !important; }
 </style>
@@ -185,3 +251,59 @@ def render_sidebar_brand() -> None:
         "</div>",
         unsafe_allow_html=True,
     )
+
+
+def render_section_title(text: str) -> None:
+    """Render a small section heading used inside pages."""
+    st.markdown(f'<div class="section-title">{text}</div>', unsafe_allow_html=True)
+
+
+def render_metric_card(
+    label: str,
+    value: int | str,
+    caption: str = "",
+    variant: str = "neutral",
+) -> None:
+    """Render a professional metric card.
+
+    variant: neutral | available | warning | pending | critical (sets the accent).
+    """
+    caption_html = f'<div class="metric-caption">{caption}</div>' if caption else ""
+    st.markdown(
+        f'<div class="metric-card metric-{variant}">'
+        f'<div class="metric-label">{label}</div>'
+        f'<div class="metric-value">{value}</div>'
+        f"{caption_html}"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_empty_state(message: str) -> None:
+    """Render a friendly card shown when a dataset or filter result is empty."""
+    st.markdown(f'<div class="empty-state">{message}</div>', unsafe_allow_html=True)
+
+
+# Maps a status label to the badge colour class defined in the CSS above.
+_BADGE_KIND: dict[str, str] = {
+    "Available": "available",
+    "Busy": "pending",
+    "Out of Service": "critical",
+    "Awaiting Human Review": "pending",
+    "Awaiting Ambulance": "pending",
+    "Dispatched": "neutral",
+    "In Transit": "neutral",
+    "Resolved": "available",
+}
+
+
+def status_badge_html(text: str) -> str:
+    """Return the HTML for a single coloured status badge (no rendering)."""
+    kind = _BADGE_KIND.get(text, "neutral")
+    return f'<span class="status-badge status-{kind}">{text}</span>'
+
+
+def render_status_badges(items: list[str]) -> None:
+    """Render a row of coloured status badge chips (used as a legend/key)."""
+    badges = "".join(status_badge_html(item) for item in items)
+    st.markdown(f'<div class="badge-row">{badges}</div>', unsafe_allow_html=True)
