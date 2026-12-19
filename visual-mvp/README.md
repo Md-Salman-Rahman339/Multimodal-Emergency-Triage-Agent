@@ -3,6 +3,9 @@
 > **Academic simulation only. Not a real medical triage or emergency dispatch
 > system. All recommendations require human review. All data is synthetic.**
 
+**Live app (deployed on Streamlit Community Cloud):**
+<https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
+
 ## 1. Project Introduction
 
 This is **Stage 1** of the **Multimodal Emergency Triage Agent**, a university
@@ -265,22 +268,27 @@ VS Code/Excel and click **Refresh data** (or refresh the page) to see changes.
 
 ## 10. Deployment (Streamlit Community Cloud)
 
-The repository is public on GitHub:
-`https://github.com/Md-Salman-Rahman339/Multimodal-Emergency-Triage-Agent`
+**Live app:** <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
 
-Deploy the MVP from the `salman` branch (Streamlit Cloud installs the
-`requirements.txt` found next to the entrypoint, i.e. `visual-mvp/requirements.txt`,
-and reads `visual-mvp/.streamlit/config.toml`):
+The app is deployed and running on Streamlit Community Cloud from this public
+repository: `https://github.com/Md-Salman-Rahman339/Multimodal-Emergency-Triage-Agent`
+
+`main` and `salman` both contain the full MVP. Push updates to the branch your
+Streamlit Cloud app is connected to and it redeploys automatically. Streamlit
+Cloud installs the `requirements.txt` next to the entrypoint
+(`visual-mvp/requirements.txt`) and reads `visual-mvp/.streamlit/config.toml`.
+
+To deploy a fresh copy:
 
 1. Go to <https://share.streamlit.io> and sign in with GitHub.
 2. Click **Create app** → **Yup, I have an app**.
 3. Repository: `Md-Salman-Rahman339/Multimodal-Emergency-Triage-Agent`
-4. Branch: `salman`
+4. Branch: `main`
 5. Main file path: `visual-mvp/app.py`
 6. (Optional) choose a custom subdomain, then click **Deploy!**
 
 Or use the prefilled deploy link:
-`https://share.streamlit.io/deploy?repository=Md-Salman-Rahman339/Multimodal-Emergency-Triage-Agent&branch=salman&mainModule=visual-mvp/app.py`
+`https://share.streamlit.io/deploy?repository=Md-Salman-Rahman339/Multimodal-Emergency-Triage-Agent&branch=main&mainModule=visual-mvp/app.py`
 
 The deployment needs the repository owner's Streamlit/GitHub login; the login
 step has to be completed in a browser.
