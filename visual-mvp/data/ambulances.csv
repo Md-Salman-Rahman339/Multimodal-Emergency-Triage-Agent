@@ -1,0 +1,9 @@
+ambulance_id,ambulance_name,location,latitude,longitude,status,estimated_distance
+AMB-001,Ambulance Unit 1,Mirpur,23.8069,90.3687,Available,3.5
+AMB-002,Ambulance Unit 2,Motijheel,23.7332,90.4177,Busy,6.2
+AMB-003,Ambulance Unit 3,Dhanmondi,23.7465,90.3760,Available,4.1
+AMB-004,Ambulance Unit 4,Gulshan,23.7925,90.4078,Available,5.0
+AMB-005,Ambulance Unit 5,Uttara,23.8759,90.3795,Available,7.3
+AMB-006,Ambulance Unit 6,Banani,23.7944,90.4045,Busy,4.8
+AMB-007,Ambulance Unit 7,Mohammadpur,23.7667,90.3623,Available,4.5
+AMB-008,Ambulance Unit 8,Khilgaon,23.7474,90.4252,Out of Service,8.0

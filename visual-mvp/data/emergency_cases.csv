@@ -1,0 +1,13 @@
+case_id,reported_description,location,category,status,created_at,assigned_ambulance,recommended_hospital
+CASE-001,আমার বাবা হঠাৎ বুকে ব্যথা নিয়ে পড়ে গেছেন। আমরা মিরপুর ১০ নম্বরে আছি।,Mirpur 10,Cardiac,Awaiting Human Review,2026-12-18 09:12:00,,
+CASE-002,রাস্তায় এক্সিডেন্ট হয়েছে এবং একজন লোক আহত হয়েছেন।,Motijheel,Trauma,Dispatched,2026-12-18 09:40:00,AMB-002,HOSP-002
+CASE-003,Patient is unconscious and not breathing normally.,Dhanmondi,Respiratory,Awaiting Human Review,2026-12-18 10:05:00,,
+CASE-004,Elderly woman fell at home and injured her hip.,Gulshan,Trauma,In Transit,2026-12-18 10:22:00,AMB-004,HOSP-003
+CASE-005,শ্বাসকষ্ট হচ্ছে এবং কথা বলতে অনেক কষ্ট হচ্ছে।,Uttara,Respiratory,Awaiting Ambulance,2026-12-18 10:48:00,,
+CASE-006,স্ট্রোকের লক্ষণ দেখা যাচ্ছে এবং ডান হাত নড়ছে না।,Banani,Stroke,Dispatched,2026-12-18 11:15:00,AMB-006,HOSP-003
+CASE-007,Child has a high fever and is unusually drowsy.,Mohammadpur,General Illness,Resolved,2026-12-18 11:40:00,AMB-007,HOSP-001
+CASE-008,রান্নাঘরে আগুন লেগে রোগী পুড়ে গেছেন।,Lalbagh,Burn,Awaiting Human Review,2026-12-18 12:02:00,,
+CASE-009,Pregnant woman is in active labor.,Bashundhara,Obstetric,In Transit,2026-12-18 12:30:00,AMB-003,HOSP-002
+CASE-010,ডায়াবেটিস রোগী হঠাৎ অজ্ঞান হয়ে গেছেন।,Khilgaon,General Illness,Resolved,2026-12-18 12:55:00,AMB-001,HOSP-001
+CASE-011,Motorcycle accident with a serious leg injury.,Jatrabari,Road Accident,Resolved,2026-12-18 13:18:00,AMB-005,HOSP-004
+CASE-012,বুকে চাপ অনুভব করছি এবং মাথা ঘুরছে।,Tejgaon,Cardiac,Awaiting Ambulance,2026-12-18 13:45:00,,

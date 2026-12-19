@@ -1,0 +1,5 @@
+hospital_id,hospital_name,location,latitude,longitude,emergency_department_status,available_capacity,facilities
+HOSP-001,Dhaka North General Hospital,Mirpur,23.8069,90.3687,Open,12,Emergency;Cardiology;ICU;Trauma Center
+HOSP-002,Dhaka Central Medical Center,Motijheel,23.7332,90.4177,Open,8,Emergency;General Medicine;Pediatrics
+HOSP-003,Gulshan Medical Center,Gulshan,23.7925,90.4078,Full,0,Emergency;Neurology;Stroke Unit;ICU
+HOSP-004,Uttara Community Hospital,Uttara,23.8759,90.3795,Open,5,Emergency;Burn Unit;General Surgery
