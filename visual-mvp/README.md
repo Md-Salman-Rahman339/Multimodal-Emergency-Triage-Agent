@@ -280,7 +280,7 @@ and reads `visual-mvp/.streamlit/config.toml`):
 6. (Optional) choose a custom subdomain, then click **Deploy!**
 
 Or use the prefilled deploy link:
-`https://share.streamlit.io/deploy?repository=https://github.com/Md-Salman-Rahman339/Multimodal-Emergency-Triage-Agent&branch=salman&mainModule=visual-mvp/app.py`
+`https://share.streamlit.io/deploy?repository=Md-Salman-Rahman339/Multimodal-Emergency-Triage-Agent&branch=salman&mainModule=visual-mvp/app.py`
 
 The deployment needs the repository owner's Streamlit/GitHub login; the login
 step has to be completed in a browser.
