@@ -101,8 +101,13 @@ class TranscriptResult(BaseModel):
 
 ```python
 class FasterWhisperAdapter:
-    def __init__(self, model_size: str, device: str = "cpu",
-                 compute_type: str = "int8", model: Any | None = None) -> None:
+    def __init__(
+        self,
+        model_size: str,
+        device: str = "cpu",
+        compute_type: str = "int8",
+        model: Any | None = None,
+    ) -> None:
         self._model_size = model_size
         self._model = model  # injected for tests
         self._device = device
@@ -111,19 +116,29 @@ class FasterWhisperAdapter:
     def _get_model(self) -> Any:
         if self._model is None:
             from faster_whisper import WhisperModel
+
             self._model = WhisperModel(
-                self._model_size, device=self._device,
+                self._model_size,
+                device=self._device,
                 compute_type=self._compute_type,
             )
         return self._model
 
-    def transcribe(self, audio: AudioInput, *, language: str | None = "bn",
-                   vad_filter: bool = False) -> TranscriptResult:
+    def transcribe(
+        self,
+        audio: AudioInput,
+        *,
+        language: str | None = "bn",
+        vad_filter: bool = False,
+    ) -> TranscriptResult:
         model = self._get_model()
         t0 = time.perf_counter()
         segments, info = model.transcribe(
-            audio.samples, language=language, task="transcribe",
-            vad_filter=vad_filter, beam_size=5,
+            audio.samples,
+            language=language,
+            task="transcribe",
+            vad_filter=vad_filter,
+            beam_size=5,
         )
         segs = list(segments)
         text = " ".join(s.text.strip() for s in segs).strip()
@@ -173,6 +188,7 @@ Use JiWER:
 
 ```python
 from jiwer import wer, process_words
+
 
 def compute_wer(reference: str, hypothesis: str) -> float:
     return float(wer(reference, hypothesis))

@@ -41,11 +41,15 @@ Put shared models in `src/triage/core/models.py` and enums in `core/enums.py`;
 import them everywhere. Proposed key types:
 
 ```python
-CaseStatus = Literal["received","processing","pending_review",
-                     "approved","rejected","failed"]
-InputType = Literal["text","audio"]
+CaseStatus = Literal[
+    "received", "processing", "pending_review", "approved", "rejected", "failed"
+]
+InputType = Literal["text", "audio"]
 
-class PatientFields(BaseModel): ...       # see 10_NLP_EXTRACTION.md
+
+class PatientFields(BaseModel): ...  # see 10_NLP_EXTRACTION.md
+
+
 class CaseRecord(BaseModel):
     case_id: str
     input_type: InputType
@@ -58,6 +62,7 @@ class CaseRecord(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+
 class RouteResult(BaseModel):
     found: bool
     path_node_ids: list[str]
@@ -66,15 +71,28 @@ class RouteResult(BaseModel):
     explored_nodes: int
     runtime_ms: float
 
+
 class AmbulanceInfo(BaseModel): ...
+
+
 class HospitalInfo(BaseModel): ...
+
+
 class Recommendation(BaseModel): ...
+
+
 class RetrievedChunk(BaseModel): ...
+
+
 class SafetyResult(BaseModel):
     flags: list[str]
     requires_review: bool
     blocked: bool
+
+
 class AuditEvent(BaseModel): ...
+
+
 class ReviewDecision(BaseModel): ...
 ```
 
@@ -86,36 +104,54 @@ importing core models, with `model_config = ConfigDict(extra="forbid")`.
 ```python
 # speech (M2)
 class ASRService(Protocol):
-    def transcribe(self, audio: AudioInput, *, language: str | None = "bn",
-                   vad_filter: bool = False) -> TranscriptResult: ...
+    def transcribe(
+        self,
+        audio: AudioInput,
+        *,
+        language: str | None = "bn",
+        vad_filter: bool = False,
+    ) -> TranscriptResult: ...
+
 
 # nlp (M2)
 class Extractor(Protocol):
     def extract(self, text: str) -> ExtractionResult: ...
+
+
 # ExtractionResult: patient_fields: PatientFields, raw: dict, errors: list[str]
+
 
 # llm (M2)
 class LLMClient(Protocol):
-    def complete_json(self, *, system: str, user: str,
-                      schema: type[BaseModel]) -> BaseModel: ...
+    def complete_json(
+        self, *, system: str, user: str, schema: type[BaseModel]
+    ) -> BaseModel: ...
+
 
 # rag (M3)
 class Retriever(Protocol):
     def retrieve(self, query: str, top_k: int = 4) -> list[RetrievedChunk]: ...
 
+
 # routing (M4)
-def astar(graph: Graph, source: str, target: str,
-          heuristic: Heuristic) -> RouteResult: ...
+def astar(
+    graph: Graph, source: str, target: str, heuristic: Heuristic
+) -> RouteResult: ...
 def dijkstra(graph: Graph, source: str, target: str) -> RouteResult: ...
+
 
 # resources (M4)
 class AmbulanceService(Protocol):
-    def recommend(self, origin_node_id: str,
-                  ambulance_node_ids: dict[str, str] | None = None
-                  ) -> AmbulanceRecommendation: ...
+    def recommend(
+        self, origin_node_id: str, ambulance_node_ids: dict[str, str] | None = None
+    ) -> AmbulanceRecommendation: ...
+
+
 class HospitalService(Protocol):
-    def recommend(self, origin_node_id: str,
-                  required_facilities: frozenset[str]) -> HospitalRecommendation: ...
+    def recommend(
+        self, origin_node_id: str, required_facilities: frozenset[str]
+    ) -> HospitalRecommendation: ...
+
 
 # storage (M1)
 class CaseRepository(Protocol):
@@ -124,9 +160,11 @@ class CaseRepository(Protocol):
     def save_fields(self, case_id: str, fields: PatientFields) -> None: ...
     def set_status(self, case_id: str, status: CaseStatus) -> None: ...
 
+
 class AuditRepository(Protocol):
     def append(self, event: AuditEvent) -> str: ...
     def list_for_case(self, case_id: str) -> list[AuditEvent]: ...
+
 
 # agent (M3)
 class Orchestrator(Protocol):
@@ -159,10 +197,15 @@ class Orchestrator(Protocol):
 ## 6. Dependency Injection Pattern
 
 ```python
-def create_app(*, settings: Settings, orchestrator: Orchestrator,
-               cases: CaseRepository, audit: AuditRepository,
-               ambulance_service: AmbulanceService,
-               hospital_service: HospitalService) -> FastAPI:
+def create_app(
+    *,
+    settings: Settings,
+    orchestrator: Orchestrator,
+    cases: CaseRepository,
+    audit: AuditRepository,
+    ambulance_service: AmbulanceService,
+    hospital_service: HospitalService,
+) -> FastAPI:
     app = FastAPI(title="Multimodal Emergency Triage Agent (Academic Simulation)")
     app.state.settings = settings
     app.state.orchestrator = orchestrator

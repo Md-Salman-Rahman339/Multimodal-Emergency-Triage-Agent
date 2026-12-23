@@ -18,11 +18,13 @@ class Consciousness(str, Enum):
     UNCONSCIOUS = "unconscious"
     UNKNOWN = "unknown"
 
+
 class Breathing(str, Enum):
     NORMAL = "normal"
     DIFFICULT = "difficult"
     ABSENT = "absent"
     UNKNOWN = "unknown"
+
 
 class PatientFields(BaseModel):
     location_text: str | None = None
@@ -109,8 +111,9 @@ Document each in tests/comments and error analysis.
 
 ```python
 class LLMClient(Protocol):
-    def complete_json(self, *, system: str, user: str,
-                      schema: type[BaseModel]) -> BaseModel: ...
+    def complete_json(
+        self, *, system: str, user: str, schema: type[BaseModel]
+    ) -> BaseModel: ...
 ```
 
 - One adapter per provider (e.g. OpenAI-compatible HTTP via HTTPX). Provider, model,
@@ -192,8 +195,9 @@ example test.
 Implement in `src/triage/evaluation/extraction_metrics.py`:
 
 ```python
-def extraction_report(gold: list[PatientFields],
-                      pred: list[PatientFields]) -> dict[str, float]: ...
+def extraction_report(
+    gold: list[PatientFields], pred: list[PatientFields]
+) -> dict[str, float]: ...
 ```
 
 ## 8. Comparison Experiment: Regex vs LLM vs Hybrid

@@ -70,8 +70,10 @@ Important usage rules for E5:
 ```python
 class Embedder:
     def __init__(self, model_name: str, model: Any | None = None) -> None: ...
-    def embed_passages(self, texts: list[str]) -> np.ndarray: ...  # shape (n, d), float32
-    def embed_query(self, text: str) -> np.ndarray: ...            # shape (d,), float32
+    def embed_passages(
+        self, texts: list[str]
+    ) -> np.ndarray: ...  # shape (n, d), float32
+    def embed_query(self, text: str) -> np.ndarray: ...  # shape (d,), float32
 ```
 
 For tests, inject a fake embedder returning deterministic vectors (e.g. hashed
@@ -130,6 +132,7 @@ class RetrievedChunk(BaseModel):
     text: str
     similarity: float
     rank: int
+
 
 class Retriever(Protocol):
     def retrieve(self, query: str, top_k: int = 4) -> list[RetrievedChunk]: ...

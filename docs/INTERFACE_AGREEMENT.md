@@ -31,22 +31,54 @@ an issue, updated tests, and two reviewer approvals.
 ## 3. Enums
 
 ```python
-class InputType(str, Enum): TEXT = "text"; AUDIO = "audio"
+class InputType(str, Enum):
+    TEXT = "text"
+    AUDIO = "audio"
+
+
 class CaseStatus(str, Enum):
-    RECEIVED = "received"; PROCESSING = "processing"
-    PENDING_REVIEW = "pending_review"; APPROVED = "approved"
-    REJECTED = "rejected"; FAILED = "failed"
+    RECEIVED = "received"
+    PROCESSING = "processing"
+    PENDING_REVIEW = "pending_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    FAILED = "failed"
+
+
 class Consciousness(str, Enum):
-    CONSCIOUS = "conscious"; UNCONSCIOUS = "unconscious"; UNKNOWN = "unknown"
-class Breathing(str, Enum):
-    NORMAL = "normal"; DIFFICULT = "difficult"; ABSENT = "absent"
+    CONSCIOUS = "conscious"
+    UNCONSCIOUS = "unconscious"
     UNKNOWN = "unknown"
+
+
+class Breathing(str, Enum):
+    NORMAL = "normal"
+    DIFFICULT = "difficult"
+    ABSENT = "absent"
+    UNKNOWN = "unknown"
+
+
 class ExtractionMethod(str, Enum):
-    REGEX = "regex"; LLM = "llm"; HYBRID = "hybrid"; OPERATOR = "operator"
-class ReviewDecision(str, Enum): APPROVED = "approved"; REJECTED = "rejected"
-class Algorithm(str, Enum): ASTAR = "astar"; DIJKSTRA = "dijkstra"
+    REGEX = "regex"
+    LLM = "llm"
+    HYBRID = "hybrid"
+    OPERATOR = "operator"
+
+
+class ReviewDecision(str, Enum):
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class Algorithm(str, Enum):
+    ASTAR = "astar"
+    DIJKSTRA = "dijkstra"
+
+
 class AmbulanceStatus(str, Enum):
-    AVAILABLE = "available"; BUSY = "busy"; OFFLINE = "offline"
+    AVAILABLE = "available"
+    BUSY = "busy"
+    OFFLINE = "offline"
     MAINTENANCE = "maintenance"
 ```
 
@@ -65,6 +97,7 @@ class PatientFields(BaseModel):
     extraction_method: ExtractionMethod = ExtractionMethod.REGEX
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
+
 class TranscriptResult(BaseModel):
     text: str
     language: str | None = None
@@ -75,6 +108,7 @@ class TranscriptResult(BaseModel):
     segments: list[TranscriptSegment] = Field(default_factory=list)
     status: Literal["ok", "empty", "error"]
     error: str | None = None
+
 
 class CaseRecord(BaseModel):
     case_id: str
@@ -89,6 +123,7 @@ class CaseRecord(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+
 class RetrievedChunk(BaseModel):
     chunk_id: str
     doc_id: str
@@ -99,6 +134,7 @@ class RetrievedChunk(BaseModel):
     similarity: float
     rank: int
 
+
 class RouteResult(BaseModel):
     found: bool
     path_node_ids: list[str]
@@ -107,9 +143,11 @@ class RouteResult(BaseModel):
     explored_nodes: int
     runtime_ms: float
 
+
 class ExcludedResource(BaseModel):
     resource_id: str
     reason: str
+
 
 class AmbulanceRecommendation(BaseModel):
     selected_ambulance_id: str | None = None
@@ -117,6 +155,7 @@ class AmbulanceRecommendation(BaseModel):
     dijkstra_route: RouteResult | None = None
     candidates: list[str] = Field(default_factory=list)
     excluded: list[ExcludedResource] = Field(default_factory=list)
+
 
 class HospitalCandidate(BaseModel):
     hospital_id: str
@@ -126,10 +165,12 @@ class HospitalCandidate(BaseModel):
     route: RouteResult
     reasons: list[str] = Field(default_factory=list)
 
+
 class HospitalRecommendation(BaseModel):
     required_facilities: list[str] = Field(default_factory=list)
     ranked: list[HospitalCandidate] = Field(default_factory=list)
     excluded: list[ExcludedResource] = Field(default_factory=list)
+
 
 class RecommendationDraft(BaseModel):
     summary: str
@@ -141,11 +182,13 @@ class RecommendationDraft(BaseModel):
     requires_human_review: bool = True
     disclaimer: str = "Academic simulation only. Not for real emergencies."
 
+
 class SafetyResult(BaseModel):
     flags: list[str] = Field(default_factory=list)
     requires_review: bool = True
     blocked: bool = False
     rule_ids: list[str] = Field(default_factory=list)
+
 
 class AuditEvent(BaseModel):
     audit_id: str | None = None
@@ -156,6 +199,7 @@ class AuditEvent(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     correlation_id: str | None = None
     created_at: datetime | None = None
+
 
 class ReviewDecisionModel(BaseModel):
     review_id: str | None = None
@@ -173,67 +217,99 @@ corresponding tests in the same PR.
 
 ```python
 # Member 2 - speech
-def preprocess_audio(data: bytes, filename: str, *,
-                     max_mb: int, max_seconds: int) -> AudioInput: ...
+def preprocess_audio(
+    data: bytes, filename: str, *, max_mb: int, max_seconds: int
+) -> AudioInput: ...
+
+
 class ASRService(Protocol):
-    def transcribe(self, audio: AudioInput, *, language: str | None = "bn",
-                   vad_filter: bool = False) -> TranscriptResult: ...
+    def transcribe(
+        self,
+        audio: AudioInput,
+        *,
+        language: str | None = "bn",
+        vad_filter: bool = False,
+    ) -> TranscriptResult: ...
+
 
 # Member 2 - extraction
 class Extractor(Protocol):
     def extract(self, text: str) -> ExtractionResult: ...
+
+
 class ExtractionResult(BaseModel):
     fields: PatientFields
     raw_output: dict[str, Any] | None = None
     errors: list[str] = Field(default_factory=list)
 
+
 # Member 2 - LLM
 class LLMClient(Protocol):
-    def complete_json(self, *, system: str, user: str,
-                      schema: type[BaseModel]) -> BaseModel: ...
+    def complete_json(
+        self, *, system: str, user: str, schema: type[BaseModel]
+    ) -> BaseModel: ...
+
 
 # Member 3 - retrieval
 class Retriever(Protocol):
     def retrieve(self, query: str, top_k: int = 4) -> list[RetrievedChunk]: ...
 
+
 # Member 4 - routing (pure functions)
-def astar(graph: Graph, source: str, target: str,
-          heuristic: Callable[[str, str], float]) -> RouteResult: ...
+def astar(
+    graph: Graph, source: str, target: str, heuristic: Callable[[str, str], float]
+) -> RouteResult: ...
 def dijkstra(graph: Graph, source: str, target: str) -> RouteResult: ...
+
 
 # Member 4 - resources
 class AmbulanceService(Protocol):
     def recommend(self, origin_node_id: str) -> AmbulanceRecommendation: ...
+
+
 class HospitalService(Protocol):
-    def recommend(self, origin_node_id: str,
-                  required_facilities: frozenset[str]) -> HospitalRecommendation: ...
+    def recommend(
+        self, origin_node_id: str, required_facilities: frozenset[str]
+    ) -> HospitalRecommendation: ...
+
 
 # Member 1 - storage
 class CaseRepository(Protocol):
     def create(self, case: CaseRecord) -> CaseRecord: ...
     def get(self, case_id: str) -> CaseRecord | None: ...
-    def save_fields(self, case_id: str, fields: PatientFields,
-                    method: ExtractionMethod) -> None: ...
+    def save_fields(
+        self, case_id: str, fields: PatientFields, method: ExtractionMethod
+    ) -> None: ...
     def set_status(self, case_id: str, status: CaseStatus) -> None: ...
     def list_recent(self, limit: int = 20) -> list[CaseRecord]: ...
+
+
 class AuditRepository(Protocol):
     def append(self, event: AuditEvent) -> str: ...
     def list_for_case(self, case_id: str) -> list[AuditEvent]: ...
+
 
 # Member 3 - orchestration and safety
 class Orchestrator(Protocol):
     def process(self, case: CaseRecord) -> OrchestrationResult: ...
     def recompute(self, case_id: str) -> OrchestrationResult: ...
+
+
 class OrchestrationResult(BaseModel):
     case_id: str
     draft: RecommendationDraft
     safety: SafetyResult
     audit_events: list[AuditEvent]
     status: CaseStatus  # must be pending_review or failed, never approved
+
+
 class SafetyValidator(Protocol):
-    def validate(self, draft: RecommendationDraft,
-                 retrieved_ids: set[str],
-                 tool_resource_ids: set[str]) -> SafetyResult: ...
+    def validate(
+        self,
+        draft: RecommendationDraft,
+        retrieved_ids: set[str],
+        tool_resource_ids: set[str],
+    ) -> SafetyResult: ...
 ```
 
 ## 6. Orchestration Order Contract

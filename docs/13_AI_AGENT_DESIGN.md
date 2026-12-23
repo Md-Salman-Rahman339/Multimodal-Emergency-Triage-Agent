@@ -36,6 +36,7 @@ class Tool(Protocol):
     name: str
     input_model: type[BaseModel]
     output_model: type[BaseModel]
+
     def run(self, args: BaseModel) -> BaseModel: ...
 ```
 
