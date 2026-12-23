@@ -66,7 +66,7 @@ Then merge `salman` into `main` with a merge commit (or PR) after review:
 ```powershell
 git switch main
 git pull origin main
-git merge --no-ff salman -m "docs: merge complete FYDP documentation system"
+git merge --no-ff salman -m "docs: merge complete AI Lab project documentation system"
 git push origin main
 ```
 

@@ -1,6 +1,6 @@
 # Multimodal Emergency Triage Agent
 
-**A university Final Year Design Project (FYDP) - academic simulation of a Bangla
+**A university AI Lab project - academic simulation of a Bangla
 text/audio emergency intake, retrieval-augmented agent, and deterministic routing
 workflow with human review.**
 

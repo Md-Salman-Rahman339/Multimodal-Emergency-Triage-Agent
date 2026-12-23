@@ -29,7 +29,7 @@ are not evidence of working integration.
 ### Why not train Whisper from scratch?
 
 - Whisper is already trained on large multilingual data including Bengali; a
-  four-student FYDP has neither the dataset, GPU budget, nor time to match it.
+  four-student AI Lab project has neither the dataset, GPU budget, nor time to match it.
 - Fine-tuning would require labelled Bangla emergency audio, which we intentionally do
   not have (synthetic only), and would risk overstating clinical relevance.
 - The research contribution is integration, extraction, retrieval, routing, safety and
@@ -112,7 +112,7 @@ pydantic-settings), Ruff, MyPy, pre-commit, GitHub Actions CI.
 | React / Next.js | Adds JS toolchain and duplicated validation for an operator dashboard with six internal pages; Streamlit is sufficient | A real deployment requires custom UX, auth, or many concurrent users |
 | PostgreSQL | Single-user local simulation; SQLite has SQL, constraints, foreign keys, transactions | Multiple concurrent writers, remote deployment, or dataset size beyond SQLite comfort |
 | Docker | Adds build/runtime complexity without solving an academic requirement; local venv works on Windows | Reproducible multi-service deployment is required by supervisor or evaluation |
-| Kubernetes / microservices | Massive operational overhead for one local API process; hurts our ability to test offline | Never for this FYDP scope |
+| Kubernetes / microservices | Massive operational overhead for one local API process; hurts our ability to test offline | Never for this AI Lab project scope |
 | Celery/Redis/queues | No background job requirement; requests are short-lived in simulation | Long ASR jobs require async job queue |
 | LangChain/LlamaIndex | Frameworks hide core RAG/agent mechanics we must explain in viva | Team has measured a benefit after core implementation |
 | Real map/GPS APIs | Out of scope; would imply live data | A verified synthetic map layer is chosen and documented |

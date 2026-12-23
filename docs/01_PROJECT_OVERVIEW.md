@@ -7,7 +7,7 @@ simulation for Bangla text and audio intake.
 
 - University: United International University
 - Department: Computer Science and Engineering
-- Project type: Final Year Design Project (FYDP)
+- Project type: AI Lab project
 - Team size: four CSE students
 - Member 1: [Full Name]
 - Member 2: [Full Name]
