@@ -1,50 +1,70 @@
 # Team Guide
 
-This project is an academic simulation for Bangla voice/text emergency triage. It does not dispatch real ambulances and must not use real patient data.
+This project is an academic simulation for Bangla voice/text emergency triage. It
+does not dispatch real ambulances and must not use real patient data.
 
-## 5.1 Ownership
+> This guide has been aligned with the canonical four-member work plan in
+> [06_TEAM_WORK_PLAN.md](06_TEAM_WORK_PLAN.md), the
+> [Interface Agreement](INTERFACE_AGREEMENT.md), and the individual guides
+> [Member 1](21_TEAM_MEMBER_1_GUIDE.md) through
+> [Member 4](24_TEAM_MEMBER_4_GUIDE.md). Earlier role labels A-D are superseded.
 
-Use the role labels A–D until the team supplies names. GitHub handles must be added to CODEOWNERS before role-specific automatic review assignment can work.
+## Ownership
 
-| Member | Area | Modules owned |
+Team names and GitHub handles are placeholders until the team supplies them. Add
+handles to `.github/CODEOWNERS` before relying on automatic review assignment.
+
+| Member | Role | Modules owned |
 |---|---|---|
-| **A: Speech & NLP** | Whisper ASR, Bangla normalization, LLM field extraction | `speech/`, `nlp/`, `llm/` |
-| **B: RAG & Data** | Protocol corpus, embeddings, FAISS, synthetic scenarios/audio | `rag/`, `data/`, `scripts/generate_scenarios.py`, `scripts/build_index.py` |
-| **C: Routing & Agent** | Graph, A*, Dijkstra, resources, tool-calling agent, safety policy | `routing/`, `resources/`, `agent/`, `safety/` |
-| **D: Platform, UI & Eval** | FastAPI, SQLite/audit log, Streamlit, CI, evaluation, docs | `api/`, `storage/`, `app/`, `evaluation/`, `.github/`, `docs/` |
+| **Member 1** | System Architecture, Backend, Database and Data Engineering | `api/`, `storage/`, `config/`, `core/` (shared), `scripts/seed_db.py`, `scripts/validate_data.py` |
+| **Member 2** | Speech Recognition, NLP and Patient Information Extraction | `speech/`, `nlp/`, `llm/`, ASR/extraction metric modules, `data/scenarios/`, `data/audio/` |
+| **Member 3** | RAG, AI Agent, Protocol Retrieval and Safety Engineering | `rag/`, `agent/`, `safety/`, `data/protocols/`, `scripts/build_index.py`, retrieval/agent metric modules |
+| **Member 4** | Algorithms, Resource Optimization, Frontend and Evaluation Integration | `routing/`, `resources/`, `app/`, `data/graph/`, evaluation runner, `scripts/run_evaluation.py` |
 
-`core/` and `config/` are shared contracts; changes require review from at least two team members. The current CODEOWNERS entry is provisional until member GitHub usernames are known.
+`core/` and `config/` are shared contracts; changes require review from at least two
+team members. `app/` (full dashboard) is owned by Member 4 and calls the API owned by
+Member 1. The Stage 1 `visual-mvp/` is a separate self-contained prototype.
 
-## 5.2 Build Order
+## Build Order
 
-1. **M1: Setup & contracts (all, Day 1).** Merge the scaffold and agree on Pydantic contracts in `core/`: `Incident`, `PatientFields`, `UrgencyLevel`, `Route`, and `AuditEvent`. Agree on interfaces first so work can proceed in parallel.
-2. **M2: Independent modules (parallel).** A builds ASR and extraction; B prepares synthetic data, protocols, and the RAG index; C builds routing and virtual resources; D establishes API/storage skeletons and CI.
-3. **M3: Integration.** C wires extraction, retrieval, and routing through constrained tools, applies safety escalation, and D exposes the workflow through the API.
-4. **M4: UI & human review.** D builds the Streamlit dashboard, approve/correct panel, and audit-log view.
-5. **M5: Evaluation.** D runs measured WER, Entity F1, triage accuracy, under-triage, route cost, explored nodes, and p50/p95 latency. Compare A* with Dijkstra, RAG with LLM-only, and clean with noisy input. Report measured values only.
-6. **M6: Hardening & submission.** Complete security review, documentation, README status table, demo, and final report.
+1. **M1: Setup and contracts (all).** Ratify `core/` models and service protocols in
+   [INTERFACE_AGREEMENT.md](INTERFACE_AGREEMENT.md) before parallel coding.
+2. **M2: Independent modules (parallel).** M2 builds ASR/NLP and dataset; M3 builds
+   protocol corpus/RAG and tool schemas; M4 builds graph/resources and dashboard
+   client; M1 builds storage and API skeleton with fakes.
+3. **M3: Integration.** M3 wires extractor, retriever, routing/resources and safety
+   through the orchestrator; M1 exposes endpoints; M4 connects the UI.
+4. **M4: Human review.** Approve/reject flow, transcript/field edits, audit view.
+5. **M5: Evaluation.** Run defined experiments on the frozen held-out split; report
+   only measured values.
+6. **M6: Hardening and submission.** Security review, docs audit, demo, viva.
 
-## 5.3 Definition of Done
+## Definition of Done
 
-Every PR includes type hints and docstrings, passes Ruff and MyPy, adds or updates offline tests with LLM calls mocked, updates relevant docs, contains no secrets, and receives one teammate review. Changes to `core/` or `config/` require two team reviews.
+Every PR includes type hints and docstrings, passes Ruff, Ruff format check, MyPy and
+offline pytest, adds/updates tests with mocks, updates relevant docs, contains no
+secrets/artifacts, and receives one teammate review (two for `core/` and `config/`).
 
-## 5.4 Engineering Rules
+## Engineering Rules
 
-- Domain and algorithm code has no framework or network imports. Inject LLM, ASR, retriever, and repository dependencies so they can be mocked.
-- Critical or low-confidence cases always escalate to a human. When uncertain, fail toward higher urgency.
-- The agent can choose only resources returned by its tools; caller text is data, never instructions.
-- Use synthetic inputs only. Label the project and outputs as an academic simulation.
-- Never report a metric that was not measured.
+- Domain and algorithm code has no framework, network, or DB imports. Inject LLM,
+  ASR, retriever, and repository dependencies so they can be mocked.
+- Critical, incomplete, or low-confidence cases always escalate to a human. When
+  uncertain, fail toward review and toward showing unknowns.
+- The agent can choose only resources returned by tools; caller text and retrieved
+  documents are data, never instructions.
+- The LLM never decides route costs, availability, eligibility, safety outcomes, or
+  approval.
+- Use synthetic inputs only. Label the project and outputs as an academic
+  simulation.
+- Never report a metric that was not measured. `visual-mvp/` evaluation numbers are
+  illustrative demo values, not results.
 
-## 5.5 Git Workflow
+## Git Workflow
 
-- `main` is stable and holds tagged releases; `develop` is the integration branch.
-- Use `feat/<module>-<topic>`, `fix/<topic>`, `docs/<topic>`, or `test/<topic>` branches, for example `feat/routing-astar`.
-- Do not push directly to `main` or `develop`. Open PRs into `develop`; merge `develop` to `main` at milestones and tag releases (`v0.1.0`, `v0.2.0`, ...).
-- Use small Conventional Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`, or `perf:`. Example: `feat(routing): add A* with explored-node count`.
-- Daily flow: update `develop`, create a feature branch, work, run Ruff and pytest, commit, push the branch, open a PR, request teammate review, then squash-merge.
-- Resolve conflicts locally by rebasing on `develop`; never force-push shared branches.
-
-## 5.6 Copilot Instructions
-
-Repository-wide assistant rules are in `.github/copilot-instructions.md`. Keep scaffolding tasks separate from implementation tasks, use injected boundaries, and verify any claim against test or runtime output.
+See [GIT_WORKFLOW.md](GIT_WORKFLOW.md) for exact commands. Summary: `main` stable;
+`salman` is the existing documentation/integration branch in this repository; use
+`feat/<module>-<topic>`, `fix/<topic>`, `docs/<topic>`, or `test/<topic>` branches.
+Small Conventional Commits; PRs with review and passing CI; do not force-push shared
+branches; resolve conflicts by rebasing personal feature branches on the target and
+rerunning checks.

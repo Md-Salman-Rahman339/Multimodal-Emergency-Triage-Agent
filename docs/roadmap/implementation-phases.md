@@ -1,5 +1,11 @@
 # Ten-Phase Implementation Roadmap
 
+> **Note:** The canonical, expanded ten-phase roadmap is
+> [../05_DEVELOPMENT_ROADMAP.md](../05_DEVELOPMENT_ROADMAP.md) (with tasks, owners,
+> hours, inputs/outputs and completion criteria). This earlier shorter version is
+> retained for history and is aligned with it. Neither document claims the listed
+> outputs already exist.
+
 This is a learning/build plan, not a claim that the listed outputs exist. Keep all data synthetic. Every phase should produce a reviewed artifact and offline tests before integration.
 
 ## Phase 1 — Prerequisites and Fundamentals
