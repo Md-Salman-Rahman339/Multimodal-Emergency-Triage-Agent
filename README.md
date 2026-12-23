@@ -1,15 +1,381 @@
 # Multimodal Emergency Triage Agent
 
-An academic project blueprint and early Python scaffold for exploring Bangla text/audio intake, structured information extraction, protocol retrieval, simulated routing, and human-supervised recommendations.
+**A university Final Year Design Project (FYDP) - academic simulation of a Bangla
+text/audio emergency intake, retrieval-augmented agent, and deterministic routing
+workflow with human review.**
 
-> **Academic simulation only.** This project is not a medical device or clinical decision system. It must not be used for real emergencies, diagnosis, dispatch, or real patient data. Resources, road networks, scenarios, and outputs are synthetic. Human review is required for important recommendations.
+> **Academic simulation only.** This project is not a medical device, is not
+> clinically validated, and must not be used for real emergencies, diagnosis,
+> treatment, dispatch, or real patient data. All scenarios, audio, ambulances,
+> hospitals, road networks and protocol documents are synthetic or approved
+> educational material. Every recommendation requires a human operator's review and
+> explicit approval. If uncertain, the system shows unknowns and escalates.
 
-## Visual MVP (Stage 1 — Streamlit)
+- **University:** United International University
+- **Department:** Computer Science and Engineering
+- **Project Supervisor:** [Supervisor Name]
+- **Team:**
+  - Member 1: [Full Name] - System Architecture, Backend, Database and Data Engineering
+  - Member 2: [Full Name] - Speech Recognition, NLP and Patient Information Extraction
+  - Member 3: [Full Name] - RAG, AI Agent, Protocol Retrieval and Safety Engineering
+  - Member 4: [Full Name] - Algorithms, Resource Optimization, Frontend and Evaluation
 
-**Live app:** <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
+## 1. Abstract
 
-A working, self-contained Streamlit visual prototype lives in [`visual-mvp/`](visual-mvp/README.md).
-It demonstrates the simulated six-page workflow: Emergency Control Center, Emergency Input & Audio Processing, Patient Information Extraction, Ambulance Routing & Optimization, Hospital Recommendation, and AI Evaluation Dashboard.
+Emergency descriptions can be short, noisy, incomplete, multilingual, and
+time-sensitive. A conversational model alone can hide missing fields, invent
+resources, or mix free-form text with tasks requiring exact constraints. This
+project studies a modular alternative: a Bangla text/audio intake pipeline, a
+pretrained ASR model, Bangla/Banglish normalization and structured extraction that
+preserves unknowns, source-grounded protocol retrieval with multilingual embeddings
+and FAISS, a bounded tool-orchestrating agent, deterministic simulation of
+ambulances/hospitals over a synthetic road graph, custom A* routing with a Dijkstra
+baseline, explicit safety rules, human approval, SQLite audit logging, and a
+six-page Streamlit dashboard.
+
+The language model coordinates only allowlisted tools and may compose text from
+validated tool outputs; it never determines route costs, availability, hospital
+eligibility, safety outcomes, or review state. Evaluation uses separated synthetic
+development and held-out data with defined metrics and comparison experiments.
+Current measured results are not yet available; no numbers in this repository are
+claimed as evaluation results. See [docs/project-status.md](docs/project-status.md).
+
+## 2. Problem Statement
+
+Bangladeshi emergency reports may be spoken or typed in Bangla or Banglish with
+spelling variation, regional expressions, noise, or missing critical information
+(location, consciousness, breathing, age). An operator-facing system must make
+missing information visible, ground claims in sources, apply exact resource
+constraints, and keep a human in control. Existing chatbot-style demos struggle to
+guarantee these properties.
+
+## 3. Motivation
+
+- Combine speech processing, Bangla NLP, retrieval-augmented generation, graph
+  search, API/UI engineering, and safety engineering in one reproducible academic
+  project.
+- Demonstrate measurable comparisons: A* vs Dijkstra, RAG vs LLM-only, regex vs LLM
+  extraction, clean vs noisy audio, complete vs incomplete descriptions.
+- Produce an explainable, auditable workflow instead of an untraceable demo.
+
+## 4. Objectives
+
+1. Accept Bangla text and audio; transcribe audio with a pretrained ASR model.
+2. Extract location, reported symptoms, age, consciousness and breathing while
+   preserving unknown values as unknown.
+3. Retrieve approved protocol excerpts with source references using embeddings + FAISS.
+4. Orchestrate bounded tools through an agent without granting the LLM decision
+   authority over facts.
+5. Filter simulated ambulances, compute A* and Dijkstra routes, filter and rank
+   simulated hospitals with exclusion reasons.
+6. Enforce deterministic safety rules, require human approval, persist audit events.
+7. Evaluate WER, extraction P/R/F1, retrieval metrics, tool-call accuracy, routing
+   comparison, latency percentiles, and safety failures on held-out synthetic data.
+8. Present a six-page Streamlit dashboard that distinguishes implemented,
+   simulated, and not-yet-measured information honestly.
+
+## 5. Scope and Limitations
+
+**In scope:** synthetic emergency text and audio, Bangla/Banglish normalization,
+structured extraction, pretrained faster-whisper ASR, multilingual-e5-base + FAISS
+RAG, allowlisted tool orchestration, custom A*/Dijkstra over a synthetic graph,
+rule-based resource filtering/ranking, human review, SQLite audit storage, FastAPI
+backend, Streamlit dashboard, pytest evaluation harness.
+
+**Out of scope / not claimed:** clinical diagnosis or triage; replacing medical
+professionals; autonomous real ambulance dispatch; connection to real emergency
+services; real patient data or real calls; real-time hospital integration; live GPS
+or traffic; full CSP/MILP optimization; Whisper training/fine-tuning; Docker,
+Kubernetes, PostgreSQL, React, or microservices.
+
+**Limitations:** synthetic data/audio and small corpus limit generalization; ASR
+struggles with accents/Banglish/noise; LLM extraction is variable; heuristic
+optimality depends on admissibility; rule-based hospital filtering is simple; no
+clinical validation; no real-time data.
+
+## 6. Current Repository Status
+
+| Component | Status |
+|---|---|
+| `visual-mvp/` six-page Streamlit Stage 1 prototype | **Implemented** (self-contained; deterministic keyword extraction, simulated routing/ETA, illustrative demo evaluation values - **not measured**) |
+| Deployment of `visual-mvp/` on Streamlit Community Cloud | **Deployed** (visual demo only) |
+| Full-system documentation (24 docs + companions) | **Written** (describes target behaviour; distinguishes planned vs implemented) |
+| Shared Pydantic contracts in `src/triage/core/` | **Scaffolded** (package placeholder only) |
+| FastAPI backend in `src/triage/api/` | **Planned** |
+| SQLite schema/repositories/audit in `src/triage/storage/` | **Planned** |
+| ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
+| RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
+| Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
+| Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
+| Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
+| Tests | **Minimal** (`tests/unit/test_import.py` only) |
+
+The parent scaffold's package layout is canonical: `src/triage/...`. The project
+brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
+`frontend/`) map onto it - see
+[docs/03_SYSTEM_ARCHITECTURE.md](docs/03_SYSTEM_ARCHITECTURE.md#path-mapping).
+
+> **Security note:** the full-system placeholder `app/utils/session.py` previously
+> contained unrelated code that fetched data from a public Ethereum API and executed
+> downloaded JavaScript via `subprocess`. It was removed in the documentation branch.
+> Do not restore or run that version from Git history.
+
+## 7. Technology Stack
+
+| Layer | Technologies | Why |
+|---|---|---|
+| Language/runtime | Python 3.11, venv | ML ecosystem, team productivity; CI uses 3.11 |
+| API | FastAPI, Uvicorn, HTTPX | Typed HTTP, OpenAPI, Pydantic integration |
+| Contracts | Pydantic v2, pydantic-settings | Runtime validation, structured LLM output |
+| ASR | faster-whisper (pretrained Whisper) | Fast local multilingual ASR incl. Bengali; no training from scratch |
+| Embeddings/RAG | Sentence Transformers, intfloat/multilingual-e5-base, FAISS CPU, cosine similarity | Multilingual semantic retrieval, local index |
+| LLM | Provider-neutral `LLMClient` interface (provider TBD, configurable) | Avoid vendor lock-in; mockable tests |
+| Algorithms | Custom A*, Dijkstra, `heapq`, adjacency list; NetworkX for verification | Educational transparency and comparison |
+| Storage | SQLite, JSON, CSV, FAISS index files | Simple local persistence; no server DB needed |
+| Frontend | Streamlit, Pandas, Plotly, Folium/PyDeck | Fast Python dashboard, charts, simulated map |
+| Testing/eval | pytest, JiWER, scikit-learn, NumPy, Pandas | Standard metrics and offline tests |
+| Tools | VS Code, Git, GitHub, Ruff, MyPy, pre-commit, GitHub Actions | Reproducible collaboration |
+
+Detailed rationale and exclusions (React, PostgreSQL, Docker, Kubernetes,
+microservices) are in [docs/04_TECHNOLOGY_STACK.md](docs/04_TECHNOLOGY_STACK.md).
+Pretrained ASR is used because the team lacks labelled Bangla emergency audio, GPU
+budget, and clinical justification for training; the contribution is integration and
+evaluation, not model training.
+
+## 8. System Architecture
+
+Eight layers: presentation (Streamlit), API (FastAPI), AI processing (speech, NLP,
+LLM), RAG/knowledge (embeddings, FAISS), algorithm/resource optimization (routing,
+filters), agent orchestration, safety/human review, database/audit.
+
+```mermaid
+flowchart TB
+    UI[Streamlit dashboard app/] --> API[FastAPI src/triage/api]
+    API --> AGENT[Agent orchestrator src/triage/agent]
+    AGENT --> ASR[ASR speech/]
+    AGENT --> NLP[Extraction nlp/ + llm/]
+    AGENT --> RAG[Retriever rag/ + FAISS]
+    AGENT --> ROUTE[routing/ A* + Dijkstra]
+    AGENT --> RES[resources/ ambulance + hospital]
+    AGENT --> SAFE[safety/ rules + escalation]
+    SAFE --> REV[Human review gate]
+    REV --> DB[(SQLite + audit log)]
+    API --> DB
+    NLP --> LLM[Provider-neutral LLM client]
+    RAG --> CORP[(Approved protocols)]
+```
+
+**End-to-end data flow:**
+emergency input -> ASR (if audio) -> Bangla normalization -> structured extraction
+-> Pydantic validation + missing fields -> RAG retrieval with sources -> agent
+orchestration -> deterministic ambulance filtering -> A* routing + Dijkstra baseline
+-> hospital eligibility filtering + ranking -> safety validation -> human review
+(approve/reject) -> SQLite output + audit log -> evaluation/dashboard.
+
+All diagrams (component, DFD, sequence, agent tool orchestration, ERD, team
+integration) are in [docs/03_SYSTEM_ARCHITECTURE.md](docs/03_SYSTEM_ARCHITECTURE.md).
+
+## 9. Major AI Components
+
+1. **ASR** ([docs/09_ASR_IMPLEMENTATION.md](docs/09_ASR_IMPLEMENTATION.md)):
+   audio validation/preprocessing, faster-whisper adapter, transcript metadata,
+   editable transcript, WER evaluation with documented normalization.
+2. **NLP extraction** ([docs/10_NLP_EXTRACTION.md](docs/10_NLP_EXTRACTION.md)):
+   Bangla/Banglish normalization, regex baseline, provider-neutral LLM structured
+   extraction, Pydantic validation, hybrid merge, unknown preservation, missing-field
+   detection, P/R/F1 and fabricated-value metrics.
+3. **RAG** ([docs/11_RAG_IMPLEMENTATION.md](docs/11_RAG_IMPLEMENTATION.md)):
+   approved corpus, heading-aware chunking, multilingual-e5 embeddings with
+   `query:`/`passage:` prefixes, FAISS `IndexFlatIP`, top-K retrieval, source
+   metadata, Precision@K/Recall@K and attribution correctness.
+4. **AI agent** ([docs/13_AI_AGENT_DESIGN.md](docs/13_AI_AGENT_DESIGN.md)):
+   allowlisted tools with Pydantic schemas, Python-controlled orchestration,
+   deterministic template composition by default, optional validated LLM explanation
+   with citation subset checks, tool-call accuracy and failure handling.
+5. **Safety** ([docs/14_SAFETY_ENGINEERING.md](docs/14_SAFETY_ENGINEERING.md)):
+   explicit rules SR-01..SR-21, escalation policy, review state machine, audit
+   completeness, prompt-injection defenses, fail-closed behavior.
+
+The LLM must never independently determine route costs, ambulance availability,
+hospital eligibility, or override deterministic safety checks.
+
+## 10. Algorithms
+
+Full definitions, pseudocode, worked examples, complexity, limitations, alternatives
+and tests: [docs/12_ALGORITHM_DESIGN.md](docs/12_ALGORITHM_DESIGN.md).
+
+- **Graph:** weighted adjacency list over synthetic road nodes/edges (`travel_time_min`).
+- **Dijkstra baseline:** uniform-cost search with `heapq`, early exit, optimal for
+  non-negative weights, `O((V+E) log V)`.
+- **A*:** priority `f(n) = g(n) + h(n)`; heuristic is a straight-line distance /
+  maximum-speed lower bound and is tested admissible (`h(n) <= true cost(n, goal)`)
+  against Dijkstra distances; optimal when weights are non-negative and `h` is
+  admissible (goal tested on pop). NetworkX verifies results in tests.
+- **Priority queue:** `heapq` tuples `(priority, counter, node)` with stale-entry skip.
+- **Ambulance filtering:** filter `status == available` first, route each candidate,
+  exclude unreachable with reasons, choose lowest `(cost, id)`.
+- **Hospital filtering/ranking:** rule-based predicates (open, ED active, capacity > 0,
+  required facilities, reachable) then rank by route cost. This is **not** a CSP
+  solver and is not described as one.
+- **Retrieval:** cosine similarity on normalized embeddings, FAISS top-K, stable
+  chunk-ID mapping.
+- **Evaluation metrics:** WER, precision/recall/F1, Precision@K/Recall@K, route
+  cost/explored nodes/runtime, p50/p95 latency, safety failures.
+
+## 11. Dataset Design
+
+Targets (not yet generated): ~200 synthetic Bangla/Banglish text scenarios across
+road accident, cardiac, breathing difficulty, injury, unconsciousness, minor, and
+incomplete categories; 30-50 synthetic audio clips (clean/noisy) with manifest and
+gold transcripts; 5-10 simulated ambulances; 3-5 simulated hospitals with facility
+rows; synthetic road graph (~30-60 nodes, 50-120 edges); 5-10 approved
+synthetic/educational protocol documents with provenance. Splits are by template
+family (dev/held-out) with frozen hashes and label review. Details:
+[docs/08_DATASET_DESIGN.md](docs/08_DATASET_DESIGN.md).
+
+## 12. Database Design
+
+SQLite (proposed schema, not yet implemented): `emergency_cases`,
+`patient_information`, `ambulances`, `hospitals`, `hospital_facilities`,
+`road_nodes`, `road_edges`, `routes`, `recommendations`,
+`recommendation_hospitals`, `recommendation_sources`, `protocol_documents`,
+`protocol_chunks`, `audit_logs`, `human_reviews`. Text UUID PKs, ISO-8601 UTC
+timestamps, enums enforced by CHECK, foreign keys enabled, parameterized SQL,
+append-only audit events with per-case sequence, state machine
+`received -> processing -> pending_review -> approved|rejected`. ERD and DDL sketch:
+[docs/07_DATABASE_DESIGN.md](docs/07_DATABASE_DESIGN.md).
+
+## 13. Backend Architecture
+
+FastAPI app factory with injected dependencies (settings, orchestrator, repositories,
+resource services), routers for emergency text/audio, case fetch, transcript edit,
+field correction, resource listing, recommendation recompute, review approve/reject,
+audit logs, evaluation summary, health. Common error envelope with safe messages and
+correlation id. Review state transitions enforced only via review endpoints. Proposed
+contracts and per-endpoint validation/errors/testing:
+[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md). None of these routes
+is implemented yet.
+
+## 14. Frontend Architecture
+
+Full dashboard in `app/` is planned and calls the API only (no direct DB/model
+imports). Persistent safety banner; unknown/missing shown explicitly; loading/empty/
+error states; approval/rejection via API; evaluation page shows only measured
+artifacts or "not yet measured". Details:
+[docs/16_FRONTEND_DESIGN.md](docs/16_FRONTEND_DESIGN.md). A separate self-contained
+Stage 1 prototype exists in `visual-mvp/`.
+
+## 15. Six Dashboard Pages (Full Target)
+
+1. **Emergency Control Center** - case overview, ambulance availability, hospital
+   overview, recent activity, case status, key metrics.
+2. **Emergency Input and Audio Processing** - Bangla text, audio upload, ASR
+   transcription, editable transcript, processing status.
+3. **Patient Information Extraction** - location, reported symptoms, age,
+   consciousness, breathing, missing fields, operator corrections.
+4. **Ambulance Routing and Optimization** - available ambulances, simulated road
+   network, A* route, Dijkstra baseline, ETA, route cost, explored nodes.
+5. **Hospital Recommendation** - availability, ED status, capacity, simulated
+   facilities, eligibility, estimated route cost, explanation, approve/reject.
+6. **AI Evaluation Dashboard** - WER, extraction P/R/F1, retrieval metrics,
+   tool-call accuracy, A* vs Dijkstra, route cost, p50/p95 latency, safety failures
+   (only after actual evaluation runs).
+
+## 16. Repository Structure
+
+```text
+.
+|-- src/triage/            # Full-system package (mostly placeholders today)
+|   |-- core/              # Pydantic contracts, enums, exceptions (shared)
+|   |-- config/            # Settings from environment
+|   |-- api/               # FastAPI app + routes (Member 1)
+|   |-- storage/           # SQLite repos + audit (Member 1)
+|   |-- speech/            # Audio preprocess + ASR adapter (Member 2)
+|   |-- nlp/               # Normalization + extraction (Member 2)
+|   |-- llm/               # Provider-neutral LLM client (Member 2)
+|   |-- rag/               # Chunking, embeddings, FAISS retriever (Member 3)
+|   |-- agent/             # Tools + orchestrator (Member 3)
+|   |-- safety/            # Rules, escalation, review helpers (Member 3)
+|   |-- routing/           # Graph, A*, Dijkstra (Member 4)
+|   |-- resources/         # Ambulance/hospital services (Member 4)
+|   `-- evaluation/        # Metrics + runner (all; M4 lead)
+|-- app/                   # Full Streamlit dashboard (planned; M4)
+|-- visual-mvp/            # Stage 1 self-contained Streamlit prototype (implemented)
+|-- data/                  # Synthetic scenarios, audio manifest, graph, protocols
+|-- scripts/               # generate, validate, seed, build_index, run_evaluation
+|-- tests/                 # unit, api, integration, e2e, evaluation
+|-- experiments/           # Measured artifacts only (gitignored)
+|-- docs/                  # 24-document guideline system + companions
+`-- .github/               # CI, templates, CODEOWNERS
+```
+
+## 17. Installation (All Platforms)
+
+Requirements: Python 3.11 recommended, Git. From repository root:
+
+```bash
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# macOS/Linux:
+source .venv/bin/activate
+
+python -m pip install -e ".[dev,ui,eval]"
+cp .env.example .env   # Windows: Copy-Item .env.example .env
+```
+
+Run checks:
+
+```bash
+ruff check .
+ruff format --check .
+mypy
+pytest
+```
+
+## 18. Windows Setup Guide
+
+```powershell
+cd "D:\Multimodal Emergency Triage Agent"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev,ui,eval]"
+Copy-Item .env.example .env
+ruff check .
+ruff format --check .
+mypy
+pytest
+```
+
+Notes: use official python.org Python 3.11 (avoid MSYS2/MinGW Python for wheel
+compatibility, as noted in `visual-mvp/README.md`); if PowerShell blocks activation
+run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (team decision) or invoke
+`.\.venv\Scripts\python.exe` directly. No Docker is required.
+
+## 19. Environment Variables
+
+Copy `.env.example` to `.env` and edit locally; never commit `.env`.
+
+| Variable | Purpose |
+|---|---|
+| `LLM_PROVIDER` | Provider adapter name (team must choose; placeholder) |
+| `LLM_API_KEY` | Provider secret (local only) |
+| `LLM_MODEL` | Model identifier |
+| `WHISPER_MODEL_SIZE` | faster-whisper model size (default `small`) |
+| `EMBEDDING_MODEL` | `intfloat/multilingual-e5-base` |
+| `DB_PATH` | SQLite path (default `./data/triage.sqlite3`) |
+| `API_KEY` | Optional API auth placeholder (unused initially) |
+| `ESCALATION_CONFIDENCE_THRESHOLD` | Review-escalation policy threshold (not calibrated) |
+| `LOG_LEVEL` | Logging level |
+
+Additional settings proposed for implementation (`API_BASE_URL`, `TOP_K`,
+`MAX_UPLOAD_MB`, `MAX_AUDIO_SECONDS`, model device/compute type) are documented in
+[docs/19_DEPLOYMENT_GUIDE.md](docs/19_DEPLOYMENT_GUIDE.md).
+
+## 20. Execution Commands
+
+**Stage 1 visual MVP (working today):**
 
 ```powershell
 cd visual-mvp
@@ -19,103 +385,214 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-See [`visual-mvp/README.md`](visual-mvp/README.md) for full setup, page descriptions, simulation limitations, and Streamlit Community Cloud deployment steps.
+Live demo: <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
 
-## Current Status
-
-The repository is at scaffold stage. Package directories and dependency metadata exist, but the application modules, API routes, database, dashboard, algorithms, RAG pipeline, ASR integration, and evaluation harness are not implemented. The Streamlit entry point and utility scripts contain TODO placeholders. The only current unit test checks that `triage` imports. See [verified project status](docs/project-status.md).
-
-## Problem and Objectives
-
-Emergency descriptions can be incomplete, noisy, multilingual, and time-sensitive. This project will study how speech recognition, structured extraction, retrieval, graph search, and deterministic constraints can be combined into an explainable workflow for an operator. The objective is an academic simulation, not automated clinical triage or dispatch.
-
-Planned objectives:
-
-- Accept Bangla text and audio and preserve unknown information as unknown.
-- Retrieve approved synthetic/educational reference material with source attribution.
-- Compare custom A* routing with Dijkstra on a synthetic weighted graph.
-- Filter simulated ambulances and hospitals using explicit deterministic constraints.
-- Require human review and retain an auditable record of simulated decisions.
-- Evaluate the system on separated synthetic development and test data without inventing results.
-
-## Architecture and Workflow
-
-The design uses a Streamlit presentation layer, FastAPI transport, injected AI adapters, deterministic routing/resource algorithms, constrained orchestration and safety checks, and SQLite plus FAISS-backed retrieval. These are design targets, not claims that the workflow currently runs.
-
-```mermaid
-flowchart LR
-	U[Operator] --> UI[Planned Streamlit UI]
-	UI --> API[Planned FastAPI API]
-	API --> ORCH[Constrained orchestration]
-	ORCH --> ASR[ASR and extraction]
-	ORCH --> RAG[Protocol retrieval]
-	ORCH --> ROUTE[Deterministic routing and filters]
-	ASR --> SAFE[Safety checks and human review]
-	RAG --> SAFE
-	ROUTE --> SAFE
-	SAFE --> STORE[Planned SQLite audit storage]
-	SAFE --> OUT[Operator-reviewed simulation output]
-```
-
-Detailed flows and diagrams are in [architecture diagrams](docs/architecture/diagrams.md).
-
-## Planned Features
-
-All user-facing features below are **Planned** unless marked otherwise in the [status register](docs/project-status.md): Bangla text/audio intake; ASR and editable transcripts; structured patient-related fields; missing-field display; protocol retrieval; A*/Dijkstra comparison; simulated ambulance and hospital filtering; human approval/rejection; audit history; and an evaluation dashboard.
-
-The proposed dashboard has six views: Emergency Control Center, Input and Audio Processing, Information Extraction, Routing, Hospital Recommendation, and Evaluation. The proposed API contract is documented separately and is not yet exposed by this repository.
-
-## Technology
-
-Declared project dependencies include Python, Pydantic, FastAPI, NetworkX, NumPy, Pandas, FAISS CPU, Sentence Transformers, faster-whisper, and HTTPX. Optional dependency groups include Streamlit/Plotly, JiWER/scikit-learn, and development tools. SQLite is planned and available in Python's standard library. See [technology choices and learning resources](docs/project-blueprint.md#technology-stack).
-
-## Repository Layout
-
-```text
-src/triage/       Python package boundaries (currently initializer-only)
-app/              Planned Streamlit presentation entry point
-data/             Synthetic data locations and READMEs; no scenario corpus yet
-scripts/           Dataset/index/database/evaluation TODO entry points
-tests/             Offline tests; currently one package-import test
-docs/              Setup, architecture, safety, roadmap, and project blueprint
-experiments/       Measured evaluation outputs only; currently empty
-```
-
-## Setup and Checks
-
-Use Python 3.11 as recommended by the project workflow; `pyproject.toml` currently permits Python `>=3.10,<3.13`.
+**Full system (target commands - do not work until implemented):**
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev,ui,eval]"
-Copy-Item .env.example .env
+python scripts/validate_data.py
+python scripts/seed_db.py
+python scripts/build_index.py --corpus data/protocols --out data/index
+$env:PYTHONPATH = "src"
+uvicorn triage.api.main:app --reload --port 8000
+$env:API_BASE_URL = "http://127.0.0.1:8000"
+streamlit run app/app.py
+python scripts/run_evaluation.py --split test --out experiments/run-001
+```
+
+## 21. API Documentation
+
+Proposed endpoints are documented in
+[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md):
+`POST /api/emergency/text`, `POST /api/emergency/audio`,
+`GET /api/emergency/{case_id}`, `GET /api/ambulances`, `GET /api/hospitals`,
+`POST /api/recommendations`, `POST /api/reviews/{case_id}/approve`,
+`POST /api/reviews/{case_id}/reject`, `GET /api/audit-logs`,
+`GET /api/evaluation/summary`, plus proposed operator-edit/health routes. These are
+**proposed contracts, not implemented endpoints**. When implemented, OpenAPI docs
+will be served at `http://127.0.0.1:8000/docs`.
+
+## 22. Testing Commands
+
+```bash
+pytest                          # offline suite (CI runs this)
+pytest -m "not slow"
+pytest tests/unit/test_astar.py
 ruff check .
 ruff format --check .
 mypy
-pytest
+python scripts/check_sensitive_files.py
 ```
 
-The backend and dashboard do not yet have runnable entry points, so there is no application start command at this stage. Setup details: [environment setup](docs/getting-started/environment-setup.md), [installation](docs/getting-started/installation.md), [first run status](docs/getting-started/first-run.md).
+Current test suite contains only `tests/unit/test_import.py`. Target tests and
+metrics: [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
-## Documentation
+## 23. Evaluation Methodology
 
-- [Project overview, requirements, stack, and learning resources](docs/project-blueprint.md)
-- [System architecture and data flow](docs/architecture/system-architecture.md)
-- [Architecture diagrams](docs/architecture/diagrams.md)
-- [Algorithms and AI concepts](docs/algorithms-and-ai.md)
-- [Database and synthetic dataset plan](docs/data-and-database.md)
-- [Proposed API and six-page UI](docs/api-and-ui.md)
-- [Agent tools, safety, and failure handling](docs/agent-and-safety.md)
-- [Testing and evaluation plan](docs/evaluation/evaluation-plan.md)
-- [Ten-phase development roadmap](docs/roadmap/development-roadmap.md)
-- [Deployment constraints](docs/deployment/production-checklist.md)
-- [Viva and presentation preparation](docs/viva-preparation.md)
-- [Verified project status](docs/project-status.md)
-- [Team guide and contribution workflow](docs/TEAM_GUIDE.md), [CONTRIBUTING.md](CONTRIBUTING.md)
+Held-out synthetic split, frozen before experiments. Metrics: WER
+`(S+D+I)/N`; extraction precision/recall/F1 + fabricated-value rate; retrieval
+Precision@K/Recall@K/attribution correctness; A* vs Dijkstra cost/explored nodes/
+runtime; tool-call accuracy/invalid rate; safety rule violations; audit
+completeness; p50/p95 latency. Five experiments: RAG vs LLM-only; A* vs Dijkstra;
+regex vs LLM vs hybrid extraction; clean vs noisy audio; complete vs incomplete
+descriptions. Report every number with n, config, model, hardware, and artifact.
+**No results are invented; unrun cells stay "not yet measured".**
 
-No license has been selected; no license grant is implied.
+## 24. Team Allocation and Workload
 
-## Team
+Approximate planning effort for the full-system build: 340-460 person-hours total.
 
-Team member names, GitHub handles, and role assignments are TBD. Current role placeholders A–D are in the [team guide](docs/TEAM_GUIDE.md).
+| Member | Work package | Est. hours | Primary files/modules |
+|---|---|---:|---|
+| Member 1 | Architecture, FastAPI backend, SQLite, data engineering, contracts | 90-112 | `core/`, `config/`, `api/`, `storage/`, `scripts/seed_db.py`, `scripts/validate_data.py` |
+| Member 2 | Bangla ASR, normalization, extraction, synthetic text/audio, ASR/NLP metrics | 92-112 | `speech/`, `nlp/`, `llm/`, `evaluation/asr_metrics.py`, `evaluation/extraction_metrics.py`, `data/scenarios/`, `data/audio/` |
+| Member 3 | RAG/FAISS, agent orchestration, safety, protocol corpus, retrieval/agent metrics | 92-112 | `rag/`, `agent/`, `safety/`, `data/protocols/`, `scripts/build_index.py`, `evaluation/retrieval_metrics.py`, `evaluation/agent_metrics.py` |
+| Member 4 | A*/Dijkstra, resource filters, six-page dashboard, evaluation runner, graph data | 96-118 | `routing/`, `resources/`, `app/`, `data/graph/`, `evaluation/runner.py`, `scripts/run_evaluation.py` |
+
+Work packages are balanced by implementation complexity, learning, testing, docs and
+integration. Full task IDs, dependencies, acceptance criteria and member guides:
+[docs/06_TEAM_WORK_PLAN.md](docs/06_TEAM_WORK_PLAN.md) and
+[docs/21_TEAM_MEMBER_1_GUIDE.md](docs/21_TEAM_MEMBER_1_GUIDE.md) through
+[docs/24_TEAM_MEMBER_4_GUIDE.md](docs/24_TEAM_MEMBER_4_GUIDE.md).
+
+### Member 1 - System Architecture, Backend, Database and Data Engineering
+
+- **Responsibilities:** architecture/folder structure/diagrams; SQLite schema;
+  Pydantic contracts; FastAPI app + endpoints; repositories/CRUD; audit storage;
+  synthetic data validation/seeding; backend tests; API/DB docs.
+- **Deliverable:** functional backend foundation with DB, API contracts, synthetic
+  data access, audit storage.
+- **Testing:** contracts, settings, storage/audit, endpoint success/error/state tests
+  with temp DB and fakes.
+- **Docs:** `07_DATABASE_DESIGN.md`, `15_BACKEND_API_DESIGN.md`,
+  `03_SYSTEM_ARCHITECTURE.md`.
+- **Presentation/viva:** architecture, REST/FastAPI, Pydantic, SQLite/ERD, audit,
+  review state machine, security.
+
+### Member 2 - Speech Recognition, NLP and Patient Information Extraction
+
+- **Responsibilities:** Bangla ASR research/integration; audio preprocessing;
+  transcription + WER; Bangla normalization; regex and LLM structure extraction;
+  unknown preservation; synthetic text/audio; extraction metrics.
+- **Deliverable:** Bangla text/audio pipeline producing validated structured fields.
+- **Testing:** audio validation, fake ASR, normalization, extraction variants,
+  malformed LLM output, hand-calculated WER/P/R/F1.
+- **Docs:** `09_ASR_IMPLEMENTATION.md`, `10_NLP_EXTRACTION.md`.
+- **Presentation/viva:** Whisper/faster-whisper, pretrained rationale, WER,
+  Bangla NLP, structured output, precision/recall/F1, model limitations.
+
+### Member 3 - RAG, AI Agent, Protocol Retrieval and Safety Engineering
+
+- **Responsibilities:** protocol corpus + provenance; chunking; e5 embeddings; FAISS;
+  top-K retrieval with sources; tool schemas; orchestration; deterministic safety;
+  escalation; review requirements; audit event generation; RAG vs LLM-only design.
+- **Deliverable:** RAG + agent pipeline with deterministic safety boundaries and
+  human approval.
+- **Testing:** chunk determinism, FAISS round-trip, retrieval metadata/no-result,
+  tool validation/failure, safety rules, injection.
+- **Docs:** `11_RAG_IMPLEMENTATION.md`, `13_AI_AGENT_DESIGN.md`,
+  `14_SAFETY_ENGINEERING.md`.
+- **Presentation/viva:** embeddings/cosine/FAISS, RAG, tool calling, guardrails,
+  prompt injection, human-in-the-loop, retrieval evaluation.
+
+### Member 4 - Algorithms, Resource Optimization, Frontend and Evaluation Integration
+
+- **Responsibilities:** synthetic graph/resources; graph model; custom A*; Dijkstra
+  baseline; comparison/complexity; ambulance/hospital filtering/ranking; tool
+  integration; six-page dashboard; API integration; maps/charts; evaluation dashboard
+  and runner; end-to-end tests.
+- **Deliverable:** routing/recommendation algorithms, integrated dashboard,
+  visualization, evaluation.
+- **Testing:** optimality vs NetworkX, heuristic admissibility, resource invariants,
+  metric fixtures, UI states, e2e workflow.
+- **Docs:** `12_ALGORITHM_DESIGN.md`, `16_FRONTEND_DESIGN.md`,
+  `17_TESTING_AND_EVALUATION.md`.
+- **Presentation/viva:** graph/heap/A*/Dijkstra, `f=g+h`, admissibility, Big-O,
+  filtering (not CSP), Streamlit, evaluation/latency.
+
+## 25. Team Integration Workflow
+
+1. Ratify [docs/INTERFACE_AGREEMENT.md](docs/INTERFACE_AGREEMENT.md) before coding.
+2. Implement contracts (`core/`, `config/`), then storage.
+3. Build independent modules in parallel behind interfaces with fakes in `tests/`.
+4. Wire agent/orchestrator to tools; expose API; connect dashboard; run integration
+   tests with fakes and temp DB.
+5. Run evaluation on held-out split; report only measured values.
+6. Git: feature branches, Conventional Commits, PR review (two reviews for
+   `core/`, `config/`, CI), CI must pass, merge in dependency order. Exact commands
+   and conflict resolution: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md). No member
+   edits another's module without owner review; no direct pushes to `main`/`salman`.
+
+## 26. Development Phases
+
+Ten phases with objectives, tasks, owners, files, inputs/outputs, testing,
+completion criteria, dependencies and hours:
+[docs/05_DEVELOPMENT_ROADMAP.md](docs/05_DEVELOPMENT_ROADMAP.md).
+
+1. Requirement Analysis and System Design
+2. Environment and Project Setup
+3. Dataset and Database Development
+4. ASR and NLP Development
+5. RAG and Knowledge Retrieval
+6. Graph Algorithms and Resource Recommendation
+7. AI Agent and Safety Engineering
+8. Backend and Frontend Integration
+9. Testing, Evaluation and Research Analysis
+10. Documentation, Deployment and Final Presentation
+
+## 27. Future Development
+
+- BM25 hybrid retrieval and cross-encoder reranking (only if measured need).
+- Larger synthetic corpus and real-world-robustness study with supervisor approval.
+- Expand graph/resource scenarios and multi-casualty optimization (explicitly out of
+  current scope; would require documented design).
+- Optional hosted demo with security review (no real data, clear disclaimer).
+- Provider/model comparison for extraction and composition under fixed prompts.
+- Bootstrap confidence intervals for small-sample metrics.
+
+## 28. Documentation Map
+
+Start at [docs/README.md](docs/README.md). Highlights:
+
+- [01 Project Overview](docs/01_PROJECT_OVERVIEW.md) | [02 Requirements](docs/02_REQUIREMENTS.md) | [03 Architecture](docs/03_SYSTEM_ARCHITECTURE.md) | [04 Technology Stack](docs/04_TECHNOLOGY_STACK.md)
+- [05 Roadmap](docs/05_DEVELOPMENT_ROADMAP.md) | [06 Team Work Plan](docs/06_TEAM_WORK_PLAN.md) | [Interface Agreement](docs/INTERFACE_AGREEMENT.md) | [Git Workflow](docs/GIT_WORKFLOW.md)
+- [07 Database](docs/07_DATABASE_DESIGN.md) | [08 Dataset](docs/08_DATASET_DESIGN.md) | [15 Backend API](docs/15_BACKEND_API_DESIGN.md) | [16 Frontend](docs/16_FRONTEND_DESIGN.md)
+- [09 ASR](docs/09_ASR_IMPLEMENTATION.md) | [10 NLP](docs/10_NLP_EXTRACTION.md) | [11 RAG](docs/11_RAG_IMPLEMENTATION.md) | [12 Algorithms](docs/12_ALGORITHM_DESIGN.md) | [13 Agent](docs/13_AI_AGENT_DESIGN.md) | [14 Safety](docs/14_SAFETY_ENGINEERING.md)
+- [17 Testing/Evaluation](docs/17_TESTING_AND_EVALUATION.md) | [18 Integration](docs/18_INTEGRATION_GUIDE.md) | [19 Deployment](docs/19_DEPLOYMENT_GUIDE.md) | [20 Viva](docs/20_VIVA_PREPARATION.md)
+- Member guides: [M1](docs/21_TEAM_MEMBER_1_GUIDE.md) | [M2](docs/22_TEAM_MEMBER_2_GUIDE.md) | [M3](docs/23_TEAM_MEMBER_3_GUIDE.md) | [M4](docs/24_TEAM_MEMBER_4_GUIDE.md)
+- [Learning Resources](docs/LEARNING_RESOURCES.md) | [Glossary](docs/GLOSSARY.md) | [Project Status](docs/project-status.md) | [Stage 1 Visual MVP](visual-mvp/README.md)
+
+## 29. Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md).
+All contributions must preserve the academic-simulation boundary: synthetic data
+only, no secrets, no fabricated metrics, tests for behavior changes, docs updated in
+the same PR.
+
+## 30. References and Learning Resources
+
+Official docs and per-member study order: [docs/LEARNING_RESOURCES.md](docs/LEARNING_RESOURCES.md).
+Key links: [Python](https://docs.python.org/3/tutorial/),
+[Git](https://git-scm.com/doc),
+[FastAPI](https://fastapi.tiangolo.com/tutorial/),
+[Pydantic](https://docs.pydantic.dev/latest/),
+[Streamlit](https://docs.streamlit.io/),
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper),
+[Whisper](https://github.com/openai/whisper),
+[Sentence Transformers](https://sbert.net/),
+[multilingual-e5-base](https://huggingface.co/intfloat/multilingual-e5-base),
+[FAISS](https://faiss.ai/),
+[NetworkX](https://networkx.org/documentation/stable/),
+[SQLite](https://www.sqlite.org/docs.html),
+[Pandas](https://pandas.pydata.org/docs/),
+[NumPy](https://numpy.org/doc/),
+[Plotly](https://plotly.com/python/),
+[pytest](https://docs.pytest.org/en/stable/),
+[JiWER](https://github.com/jitsi/jiwer),
+[OpenAI API](https://platform.openai.com/docs/),
+[A* introduction](https://www.redblobgames.com/pathfinding/a-star/introduction.html).
+
+## 31. License
+
+No license has been selected; no license grant is implied. Confirm with the
+university/supervisor before distribution.
