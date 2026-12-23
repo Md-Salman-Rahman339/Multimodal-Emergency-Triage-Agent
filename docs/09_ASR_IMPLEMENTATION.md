@@ -29,7 +29,7 @@ already recognizes Bengali without project-specific training.
 
 ### 2.3 Why not train from scratch or fine-tune
 
-- Four-student FYDP has no labelled Bangla emergency audio and no GPU budget.
+- Four-student AI Lab project has no labelled Bangla emergency audio and no GPU budget.
 - Synthetic-only audio would make fine-tuning evidence weak or misleading.
 - Evaluation of a pretrained model with measured WER is honest and reproducible.
 
