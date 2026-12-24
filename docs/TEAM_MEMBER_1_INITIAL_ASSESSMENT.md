@@ -152,52 +152,64 @@ silently changed.
    contracts must be ratified before parallel implementation, but
    `INTERFACE_AGREEMENT.md` has status "Proposed" and a pending change log. Member 1
    must obtain team confirmation before freezing contracts.
-2. **Repository protocol signature drift.**
+2. **Audio upload ownership is contradictory.** `09_ASR_IMPLEMENTATION.md` section 6
+   says the upload endpoint calls the injected `ASRService`; the
+   `INTERFACE_AGREEMENT.md` orchestration order, `13_AI_AGENT_DESIGN.md`
+   (`transcribe_audio` tool) and `18_INTEGRATION_GUIDE.md` place transcription inside
+   `Orchestrator.process`. The canonical boundary and ASR failure response must be
+   agreed with Members 2 and 3 before M1-08.
+3. **Repository protocol signature drift.**
    - `INTERFACE_AGREEMENT.md` defines `CaseRepository.save_fields(case_id, fields,
      method)`; `18_INTEGRATION_GUIDE.md` defines `save_fields(case_id, fields)`.
    - `INTERFACE_AGREEMENT.md` uses `AmbulanceRecommendation` with
      `selected_ambulance_id` / `selected_route`; `18_INTEGRATION_GUIDE.md` describes
      `selected: SelectedAmbulance | None` and `astar_route` / `dijkstra_route`.
+   - `INTERFACE_AGREEMENT.md` defines `AmbulanceService.recommend(origin_node_id)`;
+     `18_INTEGRATION_GUIDE.md` adds an optional `ambulance_node_ids` parameter.
    - `INTERFACE_AGREEMENT.md` names `ReviewDecisionModel`; `18_INTEGRATION_GUIDE.md`
      names `ReviewDecision`.
    One canonical definition must be agreed and documented in `INTERFACE_AGREEMENT.md`
    and tests before implementation.
-3. **Age constraint mismatch.** `PatientFields` in `INTERFACE_AGREEMENT.md` allows
+4. **Age constraint mismatch.** `PatientFields` in `INTERFACE_AGREEMENT.md` allows
    `age_years` `ge=0, le=120`, while `07_DATABASE_DESIGN.md` has SQL
    `CHECK (age_years IS NULL OR 0 < age_years <= 120)`. Age `0` would pass Pydantic
    and fail SQLite. Confirm whether newborn age `0` is valid and align contract, DDL,
    and tests.
-4. **`schema_version` DDL is underspecified.** The sketch declares `version` and
+5. **`schema_version` DDL is underspecified.** The sketch declares `version` and
    `applied_at` without a primary key or uniqueness guarantee. A deterministic
    version-recording convention is needed.
-5. **Audio failure semantics are undecided.** `15_BACKEND_API_DESIGN.md` leaves open
+6. **`human_reviews` duplicate-decision constraint needs a decision.** The design
+   requires duplicate/conflicting decisions on a closed case to be rejected, but the
+   table sketch has no uniqueness constraint per case. Decide whether to enforce
+   `UNIQUE(case_id)` in SQLite in addition to the transactional state check.
+7. **Audio failure semantics are undecided.** `15_BACKEND_API_DESIGN.md` leaves open
    whether an ASR failure returns 503 without a case or creates a `failed` case with
    an audit event and returns 503 plus `case_id`. A single behavior must be chosen
-   and documented.
-6. **API schema file location differs.** `21_TEAM_MEMBER_1_GUIDE.md` expects
+   and documented alongside the audio ownership decision.
+8. **API schema file location differs.** `21_TEAM_MEMBER_1_GUIDE.md` expects
    `src/triage/api/schemas.py`; `15_BACKEND_API_DESIGN.md` mentions
    `src/triage/api/schemas/` (directory). The agreed layout should use
    `src/triage/api/schemas.py` as listed in the guide and deliverable manifest unless
    the team decides otherwise.
-7. **Config surface is incomplete.** `.env.example` and `docs/19_DEPLOYMENT_GUIDE.md`
+9. **Config surface is incomplete.** `.env.example` and `docs/19_DEPLOYMENT_GUIDE.md`
    differ from the settings listed in `21_TEAM_MEMBER_1_GUIDE.md` (for example
    `top_k`, `max_upload_mb`, `max_audio_seconds`, `api_base_url`,
    `allow_llm_explanation`). M1-03 must define the full validated settings object;
    whether new variables are added to `.env.example` should be agreed with the team.
-8. **Evaluation summary artifact location is unspecified.** `GET /api/evaluation/summary`
-   must read a measured `metrics.json` from a known path without exposing raw file
-   paths, but no artifact directory convention is fixed beyond
-   `experiments/<run_id>/` in `17_TESTING_AND_EVALUATION.md`.
-9. **Fixture ownership and format timing.** Full-system data does not exist yet.
-   M1-06 validation and M1-04 seeding depend on Members 2, 3 and 4 delivering
-   fixtures in the agreed schemas; `visual-mvp/data/*.csv` has a different schema and
-   must not be treated as full-system fixtures.
-10. **CI triggers only on `develop`/`main`.** Pushes to `salman` do not trigger CI.
+10. **Evaluation summary artifact location is unspecified.** `GET /api/evaluation/summary`
+    must read a measured `metrics.json` from a known path without exposing raw file
+    paths, but no artifact directory convention is fixed beyond
+    `experiments/<run_id>/` in `17_TESTING_AND_EVALUATION.md`.
+11. **Fixture ownership and format timing.** Full-system data does not exist yet.
+    M1-06 validation and M1-04 seeding depend on Members 2, 3 and 4 delivering
+    fixtures in the agreed schemas; `visual-mvp/data/*.csv` has a different schema and
+    must not be treated as full-system fixtures.
+12. **CI triggers only on `develop`/`main`.** Pushes to `salman` do not trigger CI.
     Verification must be run locally, and a PR to `main` is needed for CI coverage.
-11. **Stage 1 `visual-mvp/` isolation.** It must remain self-contained and is not
+13. **Stage 1 `visual-mvp/` isolation.** It must remain self-contained and is not
     modified by backend work; its evaluation values are illustrative and must not be
     cited as measured results.
-12. **Environment mismatch.** The repository declares Python `<3.13`, but the active
+14. **Environment mismatch.** The repository declares Python `<3.13`, but the active
     `.venv` is Python 3.14.5 and unusable; this must be fixed before implementing
     code that requires Pydantic/FastAPI.
 
@@ -286,3 +298,24 @@ foundation and must deliver the shared contracts, configuration, SQLite storage 
 audit layer, validation/seed scripts, FastAPI application and endpoints, and offline
 tests, while coordinating contract ratification and fixture/interface dependencies
 with Members 2, 3 and 4.
+
+## 11. M1-01 Architecture Review Update (2026-12-24)
+
+During M1-01 the target architecture in
+[`03_SYSTEM_ARCHITECTURE.md`](03_SYSTEM_ARCHITECTURE.md) was reviewed and updated:
+
+- Added an explicit current-implementation baseline and recorded architecture
+  decisions in sections 1.1 and 1.2.
+- Updated path mapping and layer ownership, high-level and detailed component
+  diagrams, DFD, processing sequence, tool integration boundary, ERD and failure
+  boundaries.
+- Recorded nine open decisions (`OD-01` to `OD-09`) in section 12 of the
+  architecture document, including audio upload ownership, contract signature drift,
+  age-range mismatch, setting surface, review uniqueness, evaluation artifacts,
+  fixture delivery, Python environment and schema versioning.
+- No implementation code, interface changes, database DDL, or package installation
+  was performed in M1-01. `INTERFACE_AGREEMENT.md` remains Proposed until team
+  ratification.
+
+The relevant open decisions are required inputs for M1-02 through M1-10 as indicated
+in `03_SYSTEM_ARCHITECTURE.md` section 12.

@@ -132,3 +132,28 @@ The 30+ meaningful commits target by subtask is a planning baseline:
 Commits must correspond to genuine verified milestones. The existing 59 commits on
 `salman` are prior documentation work and are not counted toward the 30 new
 Team Member 1 implementation commits.
+
+## 7. M1-01 Architecture Status and Open Decisions
+
+M1-01 reviewed and updated
+[`03_SYSTEM_ARCHITECTURE.md`](03_SYSTEM_ARCHITECTURE.md) and
+[`TEAM_MEMBER_1_INITIAL_ASSESSMENT.md`](TEAM_MEMBER_1_INITIAL_ASSESSMENT.md). The
+architecture document now records decisions made in section 1.2 and nine open
+cross-member/backend decisions (`OD-01` through `OD-09`) in section 12. They affect
+later subtasks as follows:
+
+| Open decision | Blocks before |
+|---|---|
+| OD-01 audio upload ownership and ASR failure semantics | M1-08 |
+| OD-02 shared contract signature/naming drift | M1-02 |
+| OD-03 age range mismatch | M1-02/M1-04 |
+| OD-04 full settings surface and `.env.example` names | M1-03 |
+| OD-05 one-review-per-case enforcement | M1-04/M1-05 |
+| OD-06 evaluation summary artifact path/schema | M1-10 |
+| OD-07 fixture formats and delivery schedule | M1-04/M1-06 |
+| OD-08 supported local Python environment | M1-02 verification |
+| OD-09 `schema_version` DDL convention | M1-04 |
+
+These are recorded as pending confirmations rather than guessed behavior. M1-02
+should not freeze contracts that depend on unresolved team decisions without an
+explicit, documented assumption or confirmed resolution.
