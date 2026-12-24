@@ -28,7 +28,7 @@ evidence that the full system is implemented.
 | Component area | Current evidence | Status |
 |---|---|---|
 | Stage 1 prototype (`visual-mvp/`) | Self-contained Streamlit app, CSV fixtures and illustrative evaluation values | Implemented prototype; separate from the full system; evaluation values are not measured results |
-| Shared contracts (`src/triage/core/`) | Package placeholder only | Not implemented |
+| Shared contracts (`src/triage/core/`) | `enums.py`, `models.py`, `exceptions.py`, `__init__.py`; `tests/unit/test_contracts.py` | Implemented and unit-tested (M1-02); team review pending |
 | Configuration (`src/triage/config/`) | Package placeholder only | Not implemented |
 | Storage and audit (`src/triage/storage/`) | Package placeholder only | Not implemented |
 | FastAPI backend (`src/triage/api/`) | Package placeholder only | Not implemented |
@@ -38,7 +38,7 @@ evidence that the full system is implemented.
 | Full dashboard (`app/`) | Safe placeholder entry point | Not implemented |
 | Synthetic full-system datasets (`data/scenarios/`, `graph/`, `protocols/`, `audio/`) | README placeholders only | Not implemented |
 | Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | Docstring/TODO placeholders; `validate_data.py` does not exist | Not implemented |
-| Tests (`tests/`) | `tests/unit/test_import.py` only | Minimal smoke test only |
+| Tests (`tests/`) | `tests/unit/test_import.py` and `tests/unit/test_contracts.py` | Core contract tests only; storage/API/integration tests not implemented |
 
 The repository uses the canonical `src/triage/` layout. The Stage 1
 `visual-mvp/` prototype remains intentionally self-contained and is not modified by

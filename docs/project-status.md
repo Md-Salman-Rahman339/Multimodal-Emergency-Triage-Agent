@@ -17,7 +17,7 @@ are illustrative and not measured results); otherwise use "Scaffolded" or "Plann
 | Road graph/resources/protocol corpus | Planned | `data/graph/README.md`, `data/protocols/README.md` only | Define synthetic fixtures and source metadata |
 | Speech recognition (`src/triage/`) | Planned | `src/triage/speech/__init__.py`; faster-whisper declared | Implement injected adapter and offline tests |
 | Information extraction | Planned | `src/triage/nlp/__init__.py`; no extractor/tests | Define Pydantic fields, regex baseline, null behavior |
-| Core data contracts | Planned | `src/triage/core/__init__.py` only | Implement shared contracts per Interface Agreement with two reviews |
+| Core data contracts | Implemented and unit-tested | `src/triage/core/enums.py`, `models.py`, `exceptions.py`, `__init__.py`; `tests/unit/test_contracts.py` | Team review/ratification of contract additions; proceed to config/storage |
 | RAG / embeddings / FAISS | Planned | `src/triage/rag/__init__.py`; libraries declared; `build_index.py` TODO | Build corpus/chunk metadata and retrieval tests |
 | A* | Planned | `src/triage/routing/__init__.py` only | Implement heap-based A* and admissibility tests |
 | Dijkstra | Planned | `src/triage/routing/__init__.py` only | Implement baseline and compare with NetworkX |
@@ -28,7 +28,7 @@ are illustrative and not measured results); otherwise use "Scaffolded" or "Plann
 | SQLite persistence/audit | Planned | `src/triage/storage/__init__.py`; seed script TODO | Implement schema/repository and audit state transitions |
 | Full Streamlit dashboard (`app/`) | Planned | `app/app.py` placeholder; UI dependencies optional | Implement six pages with empty/error states calling API |
 | Evaluation harness | Planned | `src/triage/evaluation/__init__.py`; runner TODO | Implement metrics on held-out synthetic data |
-| Tests | Minimal smoke test | `tests/unit/test_import.py` checks only `import triage` | Add unit/API/integration tests as modules are implemented |
+| Tests | Initial unit coverage | `tests/unit/test_import.py`; `tests/unit/test_contracts.py` contract suite (62 tests passing offline) | Add settings/storage/API/integration tests as modules are implemented |
 | Deployment | Local workflow planned; Stage 1 visual demo deployed | `docs/19_DEPLOYMENT_GUIDE.md`; visual-mvp README | Document full runnable commands after entry points exist |
 | License | Not selected | No `LICENSE` file present in inventory | Select a license with project/University approval before distribution |
 
@@ -58,9 +58,8 @@ claimed by this document.
 
 ## Recommended First Implementation Task
 
-1. Ratify `docs/INTERFACE_AGREEMENT.md` and implement the shared Pydantic contracts
-   in `src/triage/core/`, beginning with case/input, `PatientFields`,
-   `RetrievedChunk`, `RouteResult`, `RecommendationDraft`, `SafetyResult`,
-   `AuditEvent`, review enums. Add tests for null preservation, invalid age/state,
-   serialization, and synthetic-only scope.
-2. Then freeze the SQLite schema and fakes per `docs/18_INTEGRATION_GUIDE.md`.
+1. Team review/ratification of `docs/INTERFACE_AGREEMENT.md`, including the M1-02
+   alignment additions and open decisions OD-01..OD-09 in
+   `docs/03_SYSTEM_ARCHITECTURE.md`.
+2. Implement validated settings (M1-03), then freeze the SQLite schema, repositories
+   and audit log per `docs/07_DATABASE_DESIGN.md` and `docs/18_INTEGRATION_GUIDE.md`.

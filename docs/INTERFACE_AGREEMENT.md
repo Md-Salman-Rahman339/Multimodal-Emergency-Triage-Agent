@@ -80,6 +80,25 @@ class AmbulanceStatus(str, Enum):
     BUSY = "busy"
     OFFLINE = "offline"
     MAINTENANCE = "maintenance"
+
+
+class HospitalStatus(str, Enum):
+    OPEN = "open"
+    DIVERSION = "diversion"
+    CLOSED = "closed"
+
+
+class RecommendationStatus(str, Enum):
+    DRAFT = "draft"
+    PENDING_REVIEW = "pending_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class VehicleType(str, Enum):
+    BASIC = "basic"
+    ADVANCED = "advanced"
+    CARDIAC = "cardiac"
 ```
 
 ## 4. Core Models (Required Fields)
@@ -96,6 +115,13 @@ class PatientFields(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)
     extraction_method: ExtractionMethod = ExtractionMethod.REGEX
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class TranscriptSegment(BaseModel):
+    start_sec: float = Field(ge=0.0)
+    end_sec: float = Field(ge=0.0)
+    text: str
+    avg_logprob: float | None = None
 
 
 class TranscriptResult(BaseModel):
@@ -208,7 +234,65 @@ class ReviewDecisionModel(BaseModel):
     reviewer: str
     notes: str | None = None
     decided_at: datetime | None = None
+
+
+class AmbulanceInfo(BaseModel):
+    ambulance_id: str
+    call_sign: str
+    status: AmbulanceStatus
+    node_id: str
+    vehicle_type: VehicleType
+    crew_count: int = Field(ge=0)
+    speed_kmph: float = Field(gt=0.0)
+    equipment: list[str] = Field(default_factory=list)
+    fuel_pct: int = Field(ge=0, le=100)
+
+
+class HospitalInfo(BaseModel):
+    hospital_id: str
+    name: str
+    node_id: str
+    ed_active: bool
+    capacity: int = Field(ge=0)
+    ed_beds_free: int = Field(ge=0)
+    status: HospitalStatus
+    facilities: dict[str, bool] = Field(default_factory=dict)
+    latitude: float | None = None
+    longitude: float | None = None
+    notes: str | None = None
+
+
+class Recommendation(BaseModel):
+    recommendation_id: str
+    case_id: str
+    status: RecommendationStatus
+    summary: str
+    selected_ambulance_id: str | None = None
+    selected_hospital_id: str | None = None
+    reasons: list[str] = Field(default_factory=list)
+    flags: list[str] = Field(default_factory=list)
+    model_info: dict[str, Any] | None = None
+    created_at: datetime
+    updated_at: datetime
 ```
+
+Implementation alignment notes (M1-02, 2026-12-24; pending team ratification):
+
+- `PatientFields.missing_fields` is automatically derived from final field values and
+  validated if supplied explicitly. Validation errors occur when an explicit list
+  does not match the derived missing fields.
+- All shared models inherit `extra="forbid"` and non-finite floats are rejected.
+- Timestamps must be timezone-aware UTC.
+- `RecommendationDraft.requires_human_review` must remain `True`;
+  `SafetyResult.blocked=True` requires `SafetyResult.requires_review=True`;
+  `OrchestrationResult.status` is limited to `pending_review` or `failed`.
+- `RouteResult` enforces path/cost consistency (`found=True` requires path and cost;
+  `found=False` requires empty path and null cost/distance). Selected ambulances and
+  ranked hospital candidates require found routes; exclusion reasons and IDs are
+  non-empty; hospital candidate ranks are unique and ordered.
+- Resource/persistence models (`AmbulanceInfo`, `HospitalInfo`, `Recommendation`) and
+  the `HospitalStatus`, `RecommendationStatus`, `VehicleType` enums are aligned with
+  `07_DATABASE_DESIGN.md` and `15_BACKEND_API_DESIGN.md`.
 
 If a field is missing/changed during implementation, update this section and the
 corresponding tests in the same PR.
@@ -357,3 +441,4 @@ stack traces. `seq` strictly increases per case.
 | Date | Change | Requested by | Approved by |
 |---|---|---|---|
 | (initial) | Initial proposed agreement | Team | Pending ratification |
+| 2026-12-24 | M1-02 implementation alignment: added contract validation rules, `TranscriptSegment`, resource/persistence models and enums from database/API design | Member 1 | Pending team review |

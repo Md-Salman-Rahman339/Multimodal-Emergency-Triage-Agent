@@ -100,7 +100,7 @@ clinical validation; no real-time data.
 | `visual-mvp/` six-page Streamlit Stage 1 prototype | **Implemented** (self-contained; deterministic keyword extraction, simulated routing/ETA, illustrative demo evaluation values - **not measured**) |
 | Deployment of `visual-mvp/` on Streamlit Community Cloud | **Deployed** (visual demo only) |
 | Full-system documentation (24 docs + companions) | **Written** (describes target behaviour; distinguishes planned vs implemented) |
-| Shared Pydantic contracts in `src/triage/core/` | **Scaffolded** (package placeholder only) |
+| Shared Pydantic contracts in `src/triage/core/` | **Implemented** (enums, models, exceptions; offline contract tests passing) |
 | FastAPI backend in `src/triage/api/` | **Planned** |
 | SQLite schema/repositories/audit in `src/triage/storage/` | **Planned** |
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
@@ -108,7 +108,7 @@ clinical validation; no real-time data.
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
 | Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **Minimal** (`tests/unit/test_import.py` only) |
+| Tests | **In progress** (`tests/unit/test_import.py`; `tests/unit/test_contracts.py`; other test directories empty) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -285,7 +285,7 @@ Stage 1 prototype exists in `visual-mvp/`.
 
 ```text
 .
-|-- src/triage/            # Full-system package (mostly placeholders today)
+|-- src/triage/            # Full-system package (core contracts implemented; other modules placeholders)
 |   |-- core/              # Pydantic contracts, enums, exceptions (shared)
 |   |-- config/            # Settings from environment
 |   |-- api/               # FastAPI app + routes (Member 1)
@@ -424,8 +424,10 @@ mypy
 python scripts/check_sensitive_files.py
 ```
 
-Current test suite contains only `tests/unit/test_import.py`. Target tests and
-metrics: [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
+Current test suite contains `tests/unit/test_import.py` and
+`tests/unit/test_contracts.py` (contract tests only; settings, storage, API and
+integration tests are planned). Target tests and metrics:
+[docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology
 
