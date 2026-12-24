@@ -42,7 +42,7 @@ def test_text_case_edit_approve_workflow_with_audit(
     assert detail.status_code == 200
     body = detail.json()
     assert body["case"]["status"] == "approved"
-    assert body["patient_fields"]["age_years"] == 52
+    assert body["case"]["patient_fields"]["age_years"] == 52
     assert body["review"]["decision"] == "approved"
     assert body["recommendation"]["status"] == "approved"
 
@@ -61,7 +61,11 @@ def test_text_case_edit_approve_workflow_with_audit(
         "review_approved",
     ):
         assert required_event in event_types
-    assert event_types[-2:] == ["fields_updated", "review_approved"]
+    assert event_types[-3:] == [
+        "fields_updated",
+        "recommendation_created",
+        "review_approved",
+    ]
     assert backend.cases.get(case_id).status.value == "approved"
 
 

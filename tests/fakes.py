@@ -215,6 +215,8 @@ class FakeOrchestrator:
 class TestBackend:
     """Container exposing test application and its injected dependencies."""
 
+    __test__ = False
+
     settings: Settings
     cases: SQLiteCaseRepository
     audit: SQLiteAuditRepository
