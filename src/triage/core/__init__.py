@@ -49,8 +49,10 @@ from triage.core.models import (
     TranscriptResult,
     TranscriptSegment,
 )
+from triage.core.protocols import Orchestrator
 
 __all__ = [
+    "Orchestrator",
     "DEFAULT_DISCLAIMER",
     "Algorithm",
     "AmbulanceInfo",
