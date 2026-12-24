@@ -100,15 +100,17 @@ clinical validation; no real-time data.
 | `visual-mvp/` six-page Streamlit Stage 1 prototype | **Implemented** (self-contained; deterministic keyword extraction, simulated routing/ETA, illustrative demo evaluation values - **not measured**) |
 | Deployment of `visual-mvp/` on Streamlit Community Cloud | **Deployed** (visual demo only) |
 | Full-system documentation (24 docs + companions) | **Written** (describes target behaviour; distinguishes planned vs implemented) |
-| Shared Pydantic contracts in `src/triage/core/` | **Scaffolded** (package placeholder only) |
-| FastAPI backend in `src/triage/api/` | **Planned** |
-| SQLite schema/repositories/audit in `src/triage/storage/` | **Planned** |
+| Shared Pydantic contracts in `src/triage/core/` | **Implemented** (enums, models, exceptions; offline contract tests passing) |
+| Application settings in `src/triage/config/` | **Implemented** (validated `.env` loading, secret-safe `SecretStr`; offline tests passing) |
+| SQLite storage (`src/triage/storage/`, `scripts/seed_db.py`) | **Implemented** (`schema.sql`, `db.py`, repositories, ordered audit log, transactional/idempotent `seed_db.py`; offline tests passing) |
+| Synthetic dataset validation (`scripts/validate_data.py`) | **Implemented** (graph/connectivity, resources, scenarios/gold, split leakage, provenance and PII checks; completed and tested M1-06) |
+| FastAPI backend in `src/triage/api/` | **Implemented with injected fakes** (`main.py`, DI `deps.py`, error envelope, schemas, services and all documented routers; API + integration tests pass; real M2/M3/M4 orchestrator/adapters pending) |
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
 | RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
 | Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **Minimal** (`tests/unit/test_import.py` only) |
+| Tests | **In progress** (`tests/unit/` contract/settings/storage/audit/repository/validation, `tests/api/` 29 API/security tests, `tests/integration/` 4 workflow tests; 178 passing offline; real-model/Streamlit/evaluation tests still planned) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -230,31 +232,39 @@ incomplete categories; 30-50 synthetic audio clips (clean/noisy) with manifest a
 gold transcripts; 5-10 simulated ambulances; 3-5 simulated hospitals with facility
 rows; synthetic road graph (~30-60 nodes, 50-120 edges); 5-10 approved
 synthetic/educational protocol documents with provenance. Splits are by template
-family (dev/held-out) with frozen hashes and label review. Details:
-[docs/08_DATASET_DESIGN.md](docs/08_DATASET_DESIGN.md).
+family (dev/held-out) with frozen hashes and label review.
+`scripts/validate_data.py` is implemented and validates these formats before
+seeding/evaluation; see [docs/08_DATASET_DESIGN.md](docs/08_DATASET_DESIGN.md).
 
 ## 12. Database Design
 
-SQLite (proposed schema, not yet implemented): `emergency_cases`,
-`patient_information`, `ambulances`, `hospitals`, `hospital_facilities`,
-`road_nodes`, `road_edges`, `routes`, `recommendations`,
+SQLite schema implemented in `src/triage/storage/schema.sql` with connection and
+transaction helpers in `db.py`, repositories/audit persistence in `repository.py` /
+`audit.py`, and the transactional seed script `scripts/seed_db.py` (API wiring is
+planned). Tables:
+`emergency_cases`, `patient_information`, `ambulances`, `hospitals`,
+`hospital_facilities`, `road_nodes`, `road_edges`, `routes`, `recommendations`,
 `recommendation_hospitals`, `recommendation_sources`, `protocol_documents`,
-`protocol_chunks`, `audit_logs`, `human_reviews`. Text UUID PKs, ISO-8601 UTC
-timestamps, enums enforced by CHECK, foreign keys enabled, parameterized SQL,
-append-only audit events with per-case sequence, state machine
-`received -> processing -> pending_review -> approved|rejected`. ERD and DDL sketch:
-[docs/07_DATABASE_DESIGN.md](docs/07_DATABASE_DESIGN.md).
+`protocol_chunks`, `audit_logs`, `human_reviews`, `schema_version`. Text UUID PKs,
+ISO-8601 UTC timestamps, enums enforced by CHECK, foreign keys enabled, parameterized
+SQL, append-only audit events with per-case sequence, state machine
+`received -> processing -> pending_review -> approved|rejected`. ERD and details:
+[docs/07_DATABASE_DESIGN.md](docs/07_DATABASE_DESIGN.md). Full-system graph/resource
+fixtures are still pending from the data owners; initialize the schema today with
+`python scripts/seed_db.py --init-only`.
 
 ## 13. Backend Architecture
 
-FastAPI app factory with injected dependencies (settings, orchestrator, repositories,
-resource services), routers for emergency text/audio, case fetch, transcript edit,
-field correction, resource listing, recommendation recompute, review approve/reject,
-audit logs, evaluation summary, health. Common error envelope with safe messages and
-correlation id. Review state transitions enforced only via review endpoints. Proposed
-contracts and per-endpoint validation/errors/testing:
-[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md). None of these routes
-is implemented yet.
+FastAPI app factory and implementation are in `src/triage/api/` with injected
+dependencies (settings, orchestrator, repositories), routers for emergency
+text/audio, case detail, transcript edit, field correction, ambulance/hospital
+listing, recommendation recompute, review approve/reject, audit logs, evaluation
+summary and health. The common error envelope carries safe messages and correlation
+IDs; terminal/review state transitions are enforced server-side and only review
+endpoints can approve or reject. The module-level app starts safely with a 503
+placeholder orchestrator until real adapters are injected; all routes are tested
+offline with `tests/fakes.py` and temporary SQLite. Implemented contract notes:
+[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md).
 
 ## 14. Frontend Architecture
 
@@ -285,7 +295,7 @@ Stage 1 prototype exists in `visual-mvp/`.
 
 ```text
 .
-|-- src/triage/            # Full-system package (mostly placeholders today)
+|-- src/triage/            # Full-system package (core contracts implemented; other modules placeholders)
 |   |-- core/              # Pydantic contracts, enums, exceptions (shared)
 |   |-- config/            # Settings from environment
 |   |-- api/               # FastAPI app + routes (Member 1)
@@ -367,10 +377,18 @@ Copy `.env.example` to `.env` and edit locally; never commit `.env`.
 | `DB_PATH` | SQLite path (default `./data/triage.sqlite3`) |
 | `API_KEY` | Optional API auth placeholder (unused initially) |
 | `ESCALATION_CONFIDENCE_THRESHOLD` | Review-escalation policy threshold (not calibrated) |
-| `LOG_LEVEL` | Logging level |
+| `LOG_LEVEL` | Logging level (`DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`) |
+| `TOP_K` | RAG retrieval top-K (default `4`; validated `1-20`) |
+| `MAX_UPLOAD_MB` | Audio upload size limit in MB (default `25`; `1-100`) |
+| `MAX_AUDIO_SECONDS` | Audio duration limit (default `120`; `1-600`) |
+| `API_BASE_URL` | Dashboard/API base URL (default `http://127.0.0.1:8000`) |
+| `ALLOW_LLM_EXPLANATION` | Opt-in LLM explanation flag (default `false`) |
 
-Additional settings proposed for implementation (`API_BASE_URL`, `TOP_K`,
-`MAX_UPLOAD_MB`, `MAX_AUDIO_SECONDS`, model device/compute type) are documented in
+All settings are implemented and validated in `src/triage/config/settings.py` with
+tests in `tests/unit/test_settings.py`. `LLM_API_KEY` and `API_KEY` use masked
+`SecretStr` values and are never required for offline tests; keep placeholders until
+the team chooses an LLM provider. Model device/compute-type settings remain future
+adapter work documented in
 [docs/19_DEPLOYMENT_GUIDE.md](docs/19_DEPLOYMENT_GUIDE.md).
 
 ## 20. Execution Commands
@@ -387,11 +405,13 @@ streamlit run app.py
 
 Live demo: <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
 
-**Full system (target commands - do not work until implemented):**
+**Full system (implemented seeds/validation/API shell; real orchestrator adapters,
+fixtures, index and UI remain later work):**
 
 ```powershell
-python scripts/validate_data.py
-python scripts/seed_db.py
+python scripts/seed_db.py --init-only
+python scripts/validate_data.py --data-dir data
+python scripts/seed_db.py --data-dir data
 python scripts/build_index.py --corpus data/protocols --out data/index
 $env:PYTHONPATH = "src"
 uvicorn triage.api.main:app --reload --port 8000
@@ -400,17 +420,25 @@ streamlit run app/app.py
 python scripts/run_evaluation.py --split test --out experiments/run-001
 ```
 
+The default `triage.api.main:app` serves `/docs`, `/api/health`, resources, audit and
+an explicit not-measured evaluation summary, and returns safe `503` for
+pipeline/recompute routes until Member 3's orchestrator is injected through
+`create_app`. `validate_data.py` currently reports missing fixtures because
+`data/` holds placeholders; real fixtures/adapters/index/UI/evaluation commands
+remain pending Member 2/3/4 work.
+
 ## 21. API Documentation
 
-Proposed endpoints are documented in
-[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md):
-`POST /api/emergency/text`, `POST /api/emergency/audio`,
-`GET /api/emergency/{case_id}`, `GET /api/ambulances`, `GET /api/hospitals`,
+Implemented endpoints are documented in
+[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md) and generated as
+OpenAPI by FastAPI: `POST /api/emergency/text`, `POST /api/emergency/audio`,
+`GET /api/emergency/{case_id}`, `POST /api/emergency/{case_id}/transcript`,
+`PUT /api/emergency/{case_id}/fields`, `GET /api/ambulances`, `GET /api/hospitals`,
 `POST /api/recommendations`, `POST /api/reviews/{case_id}/approve`,
 `POST /api/reviews/{case_id}/reject`, `GET /api/audit-logs`,
-`GET /api/evaluation/summary`, plus proposed operator-edit/health routes. These are
-**proposed contracts, not implemented endpoints**. When implemented, OpenAPI docs
-will be served at `http://127.0.0.1:8000/docs`.
+`GET /api/evaluation/summary`, `GET /api/health`. Run the API locally and open
+`http://127.0.0.1:8000/docs` for OpenAPI docs. Request authentication (`API_KEY`) is
+not enforced yet; this is local academic-simulation scope only.
 
 ## 22. Testing Commands
 
@@ -424,8 +452,12 @@ mypy
 python scripts/check_sensitive_files.py
 ```
 
-Current test suite contains only `tests/unit/test_import.py`. Target tests and
-metrics: [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
+Current test suite contains unit tests in `tests/unit/` (contracts, settings,
+storage/seed, audit, repositories, dataset validation), 29 API/security tests in
+`tests/api/` and 4 end-to-end backend workflow tests in `tests/integration/` using
+fakes and temporary SQLite (178 tests passing offline). Real-model, Streamlit/E2E
+and measured evaluation tests remain planned. Target tests and metrics:
+[docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology
 

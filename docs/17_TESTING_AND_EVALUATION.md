@@ -5,8 +5,20 @@
 This document defines tests and metrics to implement. **No full-system test results
 or evaluation metrics have been measured.** The Stage 1 `visual-mvp/` Evaluation
 Dashboard contains illustrative demo values, which are not measurements and must not
-be cited as results. The only current test is `tests/unit/test_import.py` (package
-import).
+be cited as results. Current offline tests are `tests/unit/test_import.py`,
+`tests/unit/test_contracts.py` (shared contract validation/serialization, 61 tests)
+and `tests/unit/test_settings.py` (settings loading/validation/secret masking, 40
+tests), `tests/unit/test_storage.py` (schema constraints, DB helpers, transaction
+rollback and seed script, 11 tests), `tests/unit/test_audit.py` (ordered append-only
+audit storage and concurrent appends, 9 tests) and `tests/unit/test_repository.py`
+(case/resource/route/recommendation/protocol repositories, review transaction and
+concurrent decisions, 14 tests) and `tests/unit/test_validate_data.py` (graph,
+resource, scenario/gold, split leakage, protocol provenance and PII validation, 9
+tests). API and security tests in `tests/api/` cover 29 tests with FastAPI
+`TestClient`, fakes and temporary SQLite; `tests/integration/test_workflow.py` adds
+4 end-to-end workflow tests with the fake orchestrator. Total offline suite: **178
+tests passing**. Streamlit/E2E browser tests and measured evaluation experiments
+remain planned; no metric has been measured.
 
 ## 2. Testing Pyramid
 

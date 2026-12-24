@@ -45,9 +45,12 @@ dev = [
 where = ["src"]
 include = ["triage*"]
 
+[tool.setuptools.package-data]
+triage = ["storage/schema.sql"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]
 addopts = "-ra"
 
 [tool.ruff]

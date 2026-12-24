@@ -15,7 +15,9 @@
 
 The repository currently has only placeholder READMEs in `data/scenarios/`,
 `data/audio/`, `data/protocols/`, `data/graph/` and three CSVs in
-`visual-mvp/data/`. No full-system dataset exists yet.
+`visual-mvp/data/`. No full-system dataset exists yet. `scripts/seed_db.py`
+(M1-04) and `scripts/validate_data.py` (M1-06) are implemented and tested against
+temporary synthetic fixtures; they are ready for the fixtures once delivered.
 
 ## 2. Target Scale (Proposal)
 
@@ -210,6 +212,94 @@ Requirements:
 ## 11. Generation Script Contract
 
 `scripts/generate_scenarios.py` should accept deterministic CLI arguments such as
-`--seed`, `--count`, `--out-dir`, and write JSONL + manifest. `scripts/seed_db.py`
-loads CSVs/JSONL into SQLite within one transaction. Both scripts are idempotent for
-the same seed and inputs. They are TODO placeholders in the repository today.
+`--seed`, `--count`, `--out-dir`, and write JSONL + manifest; it remains a TODO
+placeholder owned by Member 2. `scripts/seed_db.py` is implemented (M1-04): it loads
+the graph/resource CSVs above and optional `data/protocols/provenance.json` into
+SQLite within one transaction, upserts idempotently, supports `--reset` and
+`--init-only`, and parses `ambulances.equipment` as a JSON string array or `;`/`|`
+separated tokens. `scripts/validate_data.py` is implemented (M1-06) and validates
+all of the checks in section 10 before seeding or evaluation. Full-system fixture
+files are still not present in the repository.
+
+## 12. Validation Script Usage (Implemented, M1-06)
+
+Run the validator from the repository root after installing the package (or set
+`PYTHONPATH=src`):
+
+```powershell
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe scripts\validate_data.py --data-dir data
+```
+
+Equivalent long-form command after an editable install:
+
+```powershell
+python scripts/validate_data.py --data-dir data
+```
+
+Output and exit behavior:
+
+- Exit `0` and print per-asset counts when there are no errors.
+- Exit `1`, print every `error: <file>:<line>: <reason>` to stderr, and print a
+  summary when validation fails.
+- Warnings (for example a missing `scenarios/splits.json`, a non-SHA-256 checksum,
+  or no protocol marked `approved`) go to stderr but do not fail validation unless
+  they are listed as errors.
+- PII-like values are never echoed back in error messages; only the pattern type
+  and field name are reported.
+
+What is checked:
+
+1. **Scenarios (`scenarios/text/*.jsonl`)**
+   - valid JSON object per line; required keys and non-empty fields
+   - `synthetic` is strictly `true`; valid `category`, `split`, `template_family`
+   - unique `scenario_id`; no duplicate scenario text within a split or across
+     splits; no `template_family` appearing in more than one split
+   - `gold` required keys/types: `location_text`, `location_node_id` (must exist in
+     `graph/nodes.csv`), `reported_symptoms` (list of non-empty strings),
+     `age_years` (`0..120` or `null`), consciousness/breathing vocabulary, and
+     `missing_fields` matching values derived from null/unknown/empty rules
+2. **Road graph (`graph/nodes.csv`, `graph/edges.csv`)**
+   - required columns, unique node IDs, finite coordinates in valid ranges
+   - non-empty names/areas; positive finite distance and travel time; valid
+     bidirectional flag; no self-loops or duplicate directed edges; existing
+     source/target nodes
+   - implied travel speed (`distance_km / (travel_time_min / 60)`) must be within
+     `1..120 km/h` (broad sanity bound; docs recommend roughly 20-40 km/h urban)
+   - the graph must be connected ignoring edge direction; unreachable nodes are
+     reported
+3. **Ambulances (`graph/ambulances.csv`)**
+   - required columns; unique `ambulance_id` and `call_sign`; valid status and
+     vehicle type; existing node; non-negative crew; positive speed; fuel
+     percentage `0..100`; equipment as JSON list or `;`/`|` separated tokens
+   - all four statuses (`available`, `busy`, `offline`, `maintenance`) must appear
+     at least once
+4. **Hospitals and facilities (`graph/hospitals.csv`,
+   `graph/hospital_facilities.csv`)**
+   - unique hospital IDs and node IDs; existing hospital node; boolean ED active;
+     non-negative capacity; `0 <= ed_beds_free <= capacity`; valid hospital status;
+     optional coordinates in range
+   - unique `(hospital_id, facility_name)` rows, existing hospital, boolean
+     available flag
+5. **Protocols (`protocols/provenance.json` + `protocols/*.md`)**
+   - provenance may be a list, `{ "documents": [...] }`, a `doc_id`-keyed object,
+     or a single document object
+   - required fields: `doc_id`, `title`, `source_name`, `license_or_permission`,
+     `approval_status` (`approved`/`draft`/`rejected`), `checksum`; optional
+     valid `http(s)` `source_url`, `notes`
+   - each entry maps to a Markdown document via optional `file`/`filename` or
+     `<doc_id>.md`; every Markdown file (excluding `README.md`) needs provenance
+   - if checksum is a 64-character SHA-256 digest (optional `sha256:` prefix), the
+     file hash must match; other checksum formats produce a warning
+6. **Prohibited real personal information patterns**
+   - scans scenario text, gold location text, protocol documents/provenance text
+     and resource names/notes for Bangladeshi phone-like numbers, email addresses,
+     and long 10/13/17-digit identification-number-like values
+   - this is a heuristic pattern check, not a substitute for human review of
+     synthetic-only provenance; real recordings and real patient data remain
+     prohibited
+7. **Current repository state**
+   - `data/graph/`, `data/scenarios/text/`, and `data/protocols/provenance.json`
+     are not present yet, so running the command now exits `1` with clear
+     `missing required file` errors. This is expected until Members 2, 3 and 4
+     deliver fixtures; do not bypass validation in CI or evaluation.

@@ -2,9 +2,12 @@
 
 ## 1. Status and Scope
 
-This is a **proposed** schema for the full system. SQLite is used locally; no
-database file, DDL or repository is implemented in `src/triage/storage/` yet. Stage 1
-`visual-mvp/` uses CSV files only. All data is synthetic.
+This is the **target schema** for the full system. SQLite is used locally; no
+database file is committed. Implementation status (2026-12-24): `schema.sql`,
+`db.py`, `repository.py` and `audit.py` are implemented in `src/triage/storage/` and
+tested; `scripts/seed_db.py` loads synthetic graph/resource fixtures and optional
+protocol provenance in one transaction. Stage 1 `visual-mvp/` uses CSV files only.
+All data is synthetic.
 
 - Engine: SQLite 3 via Python `sqlite3` (standard library).
 - Location: `DB_PATH` environment variable (default `./data/triage.sqlite3`),
@@ -222,7 +225,7 @@ Index: `idx_cases_status_created (status, created_at)`, `idx_cases_created (crea
 | `location_text` | TEXT | NULL |
 | `location_node_id` | TEXT | NULL, FK -> `road_nodes(node_id)` |
 | `symptoms_json` | TEXT | NOT NULL, JSON array (validated list[str]) |
-| `age_years` | INTEGER | NULL CHECK (`age_years` IS NULL OR 0 < `age_years` <= 120) |
+| `age_years` | INTEGER | NULL CHECK (`age_years` IS NULL OR 0 <= `age_years` <= 120) |
 | `consciousness` | TEXT | NOT NULL CHECK IN ('conscious','unconscious','unknown') |
 | `breathing` | TEXT | NOT NULL CHECK IN ('normal','difficult','absent','unknown') |
 | `missing_fields_json` | TEXT | NOT NULL, JSON array |
@@ -231,6 +234,8 @@ Index: `idx_cases_status_created (status, created_at)`, `idx_cases_created (crea
 | `updated_at` | TEXT | NOT NULL |
 
 Unknown values are stored as literal `unknown`/NULL/empty list, never guessed.
+The implemented DDL allows `age_years = 0` to match the shared contract (OD-03,
+pending team confirmation); the earlier sketch's strict `> 0` was inconsistent.
 
 ### 4.3 `ambulances`
 
@@ -351,7 +356,9 @@ UNIQUE `(case_id, seq)` to preserve order; index on `case_id, seq`.
 | `decided_at` | TEXT | NOT NULL |
 
 A case in `pending_review` may receive a decision; the backend must reject duplicate
-decisions for a closed case unless an explicit reopen flow is designed.
+decisions for a closed case unless an explicit reopen flow is designed. The
+implemented schema enforces at most one review per case with `UNIQUE(case_id)`
+(OD-05, pending team confirmation) in addition to the transactional state guard.
 
 ## 5. State Transitions
 
@@ -377,7 +384,7 @@ current status and emit audit events in the same transaction when possible.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS schema_version (
-    version INTEGER NOT NULL,
+    version INTEGER PRIMARY KEY,
     applied_at TEXT NOT NULL
 );
 
@@ -397,26 +404,71 @@ CREATE TABLE IF NOT EXISTS emergency_cases (
 -- Additional tables follow the specifications above.
 ```
 
-The full schema will live in `src/triage/storage/schema.sql`; every table gets a
-matching Pydantic model and repository test.
+### 4.11 Seed Inputs and Reset Semantics (Implemented, M1-04)
 
-## 7. Repository Interface (Target)
+`scripts/seed_db.py` loads synthetic fixtures from `<data-dir>/graph/`:
 
-```python
-class CaseRepository(Protocol):
-    def create_case(self, case: EmergencyCase) -> EmergencyCase: ...
-    def get_case(self, case_id: str) -> EmergencyCase | None: ...
-    def update_status(self, case_id: str, status: CaseStatus) -> None: ...
-    def save_patient_fields(self, info: PatientInformation) -> None: ...
+- required CSVs: `nodes.csv`, `edges.csv`, `ambulances.csv`, `hospitals.csv`,
+  `hospital_facilities.csv` with the columns in
+  [08_DATASET_DESIGN.md](08_DATASET_DESIGN.md);
+- optional `protocols/provenance.json` (list of entries, `documents` list, or
+  `doc_id`-keyed object) for `protocol_documents` metadata;
+- `ambulances.equipment` accepts a JSON string array or `;`/`|` separated values.
 
+Default seeding is idempotent (upsert by primary/natural key) and all rows are
+written in one `BEGIN IMMEDIATE` transaction; any parse, constraint, or FK failure
+rolls the whole load back. `--reset` clears all data tables (child-first) inside the
+same transaction before seeding; it is destructive. `--init-only` creates/applies
+the schema without requiring fixtures. `--db-path` overrides `DB_PATH` from settings.
+`protocol_chunks`, cases, recommendations, routes and audits are not created by
+seed; they come from M3/M1 runtime code and operator flows.
 
-class AuditRepository(Protocol):
-    def append(self, event: AuditEvent) -> str: ...
-    def list_for_case(self, case_id: str) -> list[AuditEvent]: ...
-```
+The full schema lives in `src/triage/storage/schema.sql`. Repository and test
+coverage for each table is completed in M1-05/M1-11.
 
-These protocols are proposals for Member 1 and Member 3 to agree in
-[INTERFACE_AGREEMENT.md](INTERFACE_AGREEMENT.md) before coding.
+## 7. Repository and Audit Implementation (M1-05)
+
+Implemented concrete SQLite classes (each opens short-lived connections with foreign
+keys and row factory enabled; writes use `BEGIN IMMEDIATE` transactions and only
+parameterized value binding):
+
+| Class | Implemented operations |
+|---|---|
+| `SQLiteCaseRepository` | `create`, `get`, `save_fields`, `save_transcript`, `update_transcript`, `set_status`, `list_recent` |
+| `SQLiteAmbulanceRepository` | `list`, `get`, `upsert` |
+| `SQLiteHospitalRepository` | `list`, `get`, `upsert` (facilities replaced atomically) |
+| `SQLiteRouteRepository` | `save`, `get`, `list_for_case` |
+| `SQLiteRecommendationRepository` | `save`, `get`, `list_for_case`, `get_latest_for_case`, `save_hospitals`, `list_hospitals`, `save_sources`, `list_sources` |
+| `SQLiteProtocolRepository` | `upsert_document`, `get_document`, `list_documents`, `upsert_chunk`, `get_chunk`, `list_chunks` |
+| `SQLiteReviewRepository` | `get_for_case`, `record_decision` |
+| `SQLiteAuditRepository` | `append`, `list_for_case`, `list_events` |
+
+Behavior and safety rules:
+
+- `SQLiteCaseRepository.set_status` permits only non-review transitions
+  (`received -> processing|failed`, `processing -> pending_review|failed`), rejects
+  all other transitions, and rejects direct `approved`/`rejected` targets. Only
+  `SQLiteReviewRepository.record_decision` can approve or reject.
+- `record_decision` runs in one transaction: verifies a `pending_review` case, no
+  existing review, and a latest recommendation in `pending_review`; inserts the
+  review, updates case and recommendation status, and appends the required
+  `review_approved` or `review_rejected` audit event. Concurrent decisions yield one
+  winner and one conflict.
+- `SQLiteAuditRepository.append` assigns the next per-case `seq` inside
+  `BEGIN IMMEDIATE` (ignoring any caller-supplied `seq`), generates an ID when needed,
+  and uses UTC timestamps. `list_for_case` orders by `seq`; `list_events` supports
+  bounded limits and optional case/type filters.
+- Terminal cases (`approved`, `rejected`, `failed`) cannot be edited through
+  `save_fields`, `save_transcript` or `update_transcript`.
+- Invalid foreign-key/constraint input is mapped to domain exceptions
+  (`NotFoundError`, `ConflictError`, or `TriageValidationError`) where defined by the
+  method; resources return Pydantic models (`AmbulanceInfo`, `HospitalInfo`) and
+  storage records are typed dataclasses (`StoredRoute`, protocol/recommendation
+  entries).
+- The FastAPI layer (M1-07..M1-10) injects these repositories through
+  `create_app`; API routes never issue raw SQL. Review routes call
+  `SQLiteReviewRepository.record_decision` and expose audit/query responses from
+  `SQLiteAuditRepository`.
 
 ## 8. Data Integrity Rules
 
@@ -440,3 +492,17 @@ These protocols are proposals for Member 1 and Member 3 to agree in
 - Audit sequence numbers are unique and ordered.
 - Repository round-trips every Pydantic model.
 - Parameterized queries verified by a payload containing quotes/semicolons.
+
+M1-04 verification covers: schema applies cleanly twice, required tables and
+`schema_version` exist, FK/CHECK constraints reject invalid cases/patients/resources/
+edges/recommendations/routes/reviews, transaction commit/rollback, seed idempotence,
+`--reset`, `--init-only`, clear missing/malformed fixture errors, and full rollback on
+a fixture FK failure.
+
+M1-05 verification covers: case/patient/resource/route/recommendation/protocol
+repository round-trips and conflicts, terminal-case edit rejection, invalid status
+transitions and review-only status protection, atomic approve/reject with audit
+event, duplicate/concurrent review decisions (one winner), ordered per-case audit
+sequences, atomic concurrent audit appends, filters/limits, missing-case rejection,
+and duplicate audit ID rejection. API and full integration coverage remains
+M1-11/M1-12.
