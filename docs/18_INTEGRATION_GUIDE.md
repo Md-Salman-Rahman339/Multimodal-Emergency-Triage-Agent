@@ -179,6 +179,14 @@ class Orchestrator(Protocol):
 
 ## 5. Wiring Steps (Member 1 leads, others join at their step)
 
+Implementation status (2026-12-24): steps 1-3 and the backend portion of step 7-8
+are implemented and tested with fakes/temporary DB (`tests/fakes.py`,
+`tests/integration/test_workflow.py`, `tests/api/`). Steps 4-6 (real M2 ASR/NLP/LLM,
+real M3 RAG/agent/safety, real M4 routing/resource modules) and the Streamlit client
+remain pending because those module implementations are still placeholders. Real
+audio/ASR failure ownership (`OD-01`) and contract naming/signature drift (`OD-02`)
+still need team confirmation before final integration.
+
 1. **Contracts frozen:** models, enums, interfaces merged with unit tests (all).
 2. **Storage:** temporary SQLite repository and audit via protocols (M1).
 3. **Fakes for every interface** in `tests/fakes.py` (each owner contributes their
@@ -196,29 +204,40 @@ class Orchestrator(Protocol):
 
 ## 6. Dependency Injection Pattern
 
+Implemented `create_app` signature in `src/triage/api/main.py`:
+
 ```python
 def create_app(
     *,
     settings: Settings,
     orchestrator: Orchestrator,
-    cases: CaseRepository,
-    audit: AuditRepository,
-    ambulance_service: AmbulanceService,
-    hospital_service: HospitalService,
-) -> FastAPI:
-    app = FastAPI(title="Multimodal Emergency Triage Agent (Academic Simulation)")
-    app.state.settings = settings
-    app.state.orchestrator = orchestrator
-    ...
-    return app
+    cases: SQLiteCaseRepository,
+    audit: SQLiteAuditRepository,
+    ambulances: SQLiteAmbulanceRepository | None = None,
+    hospitals: SQLiteHospitalRepository | None = None,
+    recommendations: SQLiteRecommendationRepository | None = None,
+    reviews: SQLiteReviewRepository | None = None,
+    routes: SQLiteRouteRepository | None = None,
+    evaluation_provider: EvaluationSummaryProvider | None = None,
+    experiments_dir: Path | None = None,
+    audio_temp_dir: Path | None = None,
+    index_loaded: bool = False,
+) -> FastAPI: ...
 ```
 
-- Production `build_default_*` functions create real adapters from env config; tests
-  construct app with fakes and temporary DB.
-- Never import global singletons that make tests hit the network.
-- Model objects (Whisper, embedder, LLM client) created lazily and cached.
-- LLM provider selection lives only in `llm/provider_factory.py` (proposal) based on
-  `settings.llm_provider`; unsupported provider raises startup configuration error.
+- Required injected dependencies: `settings`, `orchestrator`, `cases`, `audit`.
+  Resource/recommendation/review/route repositories default to SQLite repositories
+  using `settings.db_path`; tests may inject explicit instances.
+- Lifespan calls `init_db(settings.db_path)` idempotently; the default providers
+  read dependency objects from `app.state`.
+- `src/triage/api/deps.py` exposes FastAPI dependency providers; routers depend on
+  these providers and do not construct models or write SQL.
+- The module-level `app` uses a safe `_UnavailableOrchestrator` that returns 503
+  for pipeline/recompute calls until Member 3's orchestrator is wired through
+  `create_app`.
+- Tests construct the app with temporary SQLite databases and `FakeOrchestrator`
+  from `tests/fakes.py`; no network or model download is required. Default tests
+  live in `tests/api/` and `tests/integration/`.
 
 ## 7. Fakes and Fixtures
 
@@ -265,14 +284,15 @@ event types.
 ## 10. Running Locally (Target)
 
 ```powershell
-# terminal 1: API
+# terminal 1: API (health/docs/resource/audit routes work now; pipeline routes
+# require injecting M3 orchestrator via create_app; default app returns safe 503)
 $env:PYTHONPATH = "src"
 uvicorn triage.api.main:app --reload --port 8000
 
-# terminal 2: UI
+# terminal 2: UI (dashboard placeholder; M4 work)
 $env:API_BASE_URL = "http://127.0.0.1:8000"
 streamlit run app/app.py
 ```
 
-These commands require the implemented app factory and UI; they do not work on the
-current scaffold. Document any deviation in README.
+The full real-model/UI workflow still requires M2/M3/M4 integration and fixtures;
+`docs/19_DEPLOYMENT_GUIDE.md` records the current verification boundary.

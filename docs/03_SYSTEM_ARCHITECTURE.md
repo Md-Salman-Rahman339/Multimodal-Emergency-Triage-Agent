@@ -31,14 +31,14 @@ evidence that the full system is implemented.
 | Shared contracts (`src/triage/core/`) | `enums.py`, `models.py`, `exceptions.py`, `__init__.py`; `tests/unit/test_contracts.py` | Implemented and unit-tested (M1-02); team review pending |
 | Configuration (`src/triage/config/`) | `settings.py`, `__init__.py`; `tests/unit/test_settings.py` | Implemented and unit-tested (M1-03) |
 | Storage and audit (`src/triage/storage/`) | `schema.sql`, `db.py`, `repository.py`, `audit.py` implemented and tested; seed script implemented | Implemented and unit-tested (M1-04/M1-05); API integration pending |
-| FastAPI backend (`src/triage/api/`) | Package placeholder only | Not implemented |
+| FastAPI backend (`src/triage/api/`) | `main.py`, `deps.py`, `errors.py`, `schemas.py`, `services.py`, `routes/*`; API/security/integration tests implemented | Implemented with injected fake orchestrator and temp DB (M1-07..M1-12); real M2/M3/M4 adapters pending; default app returns safe 503 for pipeline routes |
 | ASR/NLP/LLM (`speech/`, `nlp/`, `llm/`) | Package placeholders only | Not implemented |
 | RAG/agent/safety (`rag/`, `agent/`, `safety/`) | Package placeholders only | Not implemented |
 | Routing/resources (`routing/`, `resources/`) | Package placeholders only | Not implemented |
 | Full dashboard (`app/`) | Safe placeholder entry point | Not implemented |
 | Synthetic full-system datasets (`data/scenarios/`, `graph/`, `protocols/`, `audio/`) | README placeholders only | Not implemented |
 | Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | `seed_db.py` and `validate_data.py` implemented and tested; other scripts TODO | Partially implemented (schema/seed/validation) |
-| Tests (`tests/`) | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py`, `test_validate_data.py` | Unit tests for contracts/settings/storage schemas/seed/repositories/audit/validation; API/integration tests not implemented |
+| Tests (`tests/`) | Unit tests (contracts/settings/storage/audit/repository/data validation), API/security tests (`tests/api/`) and integration workflow tests (`tests/integration/`) with fakes/temp SQLite | 178 tests passing offline; real-model/UI/evaluation tests still pending |
 
 The repository uses the canonical `src/triage/` layout. The Stage 1
 `visual-mvp/` prototype remains intentionally self-contained and is not modified by
@@ -716,6 +716,16 @@ connections; `SQLiteAuditRepository.append` assigns per-case `seq` under
 outcomes, and only `SQLiteReviewRepository.record_decision` performs those
 transitions atomically with review insertion and audit event; terminal cases cannot
 be edited.
+
+M1-07..M1-12 implementation note: `create_app` wires settings, orchestrator,
+repositories, routers, lifespan schema init, correlation middleware and the common
+error envelope. All documented HTTP routes are implemented and covered by offline
+tests with `FakeOrchestrator` and temporary SQLite; review/audit/state transitions
+are enforced server-side. Audio uploads validate type/size, use generated temporary
+names and delegate transcription to the orchestrator (provisional OD-01; duration
+and real ASR behavior remain M2/M3 integration). The default module-level app
+starts safely with a 503-only orchestrator placeholder so no fake success is shown;
+real M2/M3/M4 adapters, dashboard and measured evaluation remain pending.
 
 No full-system implementation or benchmark result is claimed by this document until
 the corresponding subtask is implemented and verified.

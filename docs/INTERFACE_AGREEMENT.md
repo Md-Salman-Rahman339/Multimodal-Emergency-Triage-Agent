@@ -442,3 +442,4 @@ stack traces. `seq` strictly increases per case.
 |---|---|---|---|
 | (initial) | Initial proposed agreement | Team | Pending ratification |
 | 2026-12-24 | M1-02 implementation alignment: added contract validation rules, `TranscriptSegment`, resource/persistence models and enums from database/API design | Member 1 | Pending team review |
+| 2026-12-24 | M1-07..M1-12 backend implementation: added `Orchestrator` protocol, actual `create_app` dependency signature, transport/response schemas, provisional audio-upload ownership (API validates/stores temp and delegates to orchestrator) and evaluation summary response; contract naming drift remains open | Member 1 | Pending team review |
