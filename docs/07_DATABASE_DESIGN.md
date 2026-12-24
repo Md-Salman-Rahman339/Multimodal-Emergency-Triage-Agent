@@ -465,6 +465,10 @@ Behavior and safety rules:
   method; resources return Pydantic models (`AmbulanceInfo`, `HospitalInfo`) and
   storage records are typed dataclasses (`StoredRoute`, protocol/recommendation
   entries).
+- The FastAPI layer (M1-07..M1-10) injects these repositories through
+  `create_app`; API routes never issue raw SQL. Review routes call
+  `SQLiteReviewRepository.record_decision` and expose audit/query responses from
+  `SQLiteAuditRepository`.
 
 ## 8. Data Integrity Rules
 
