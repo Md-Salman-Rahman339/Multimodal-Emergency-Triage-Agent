@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -80,12 +81,26 @@ def get_schema_version(connection: sqlite3.Connection) -> int:
     return int(row[0])
 
 
+def utc_now() -> datetime:
+    """Return the current timezone-aware UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+def format_utc_timestamp(value: datetime) -> str:
+    """Format an aware UTC datetime as ISO-8601 text for SQLite storage."""
+    if value.tzinfo is None or value.utcoffset() != timedelta(0):
+        raise ValueError("timestamp must be timezone-aware UTC")
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 __all__ = [
     "SCHEMA_PATH",
     "SCHEMA_VERSION",
     "connect",
+    "format_utc_timestamp",
     "get_schema_sql",
     "get_schema_version",
     "init_db",
     "transaction",
+    "utc_now",
 ]
