@@ -47,6 +47,7 @@ proposal, and what is out of scope.
 - [Team Guide](TEAM_GUIDE.md) - earlier role labels and milestones.
 - [Member 1 Initial Assessment](TEAM_MEMBER_1_INITIAL_ASSESSMENT.md)
 - [Member 1 Phase Mapping and Subtask Roadmap](TEAM_MEMBER_1_PHASE_MAPPING.md)
+- [Member 1 Completion Summary, Routes and Usage](TEAM_MEMBER_1_README.md)
 - [Member 1 Viva and Release Notes](TEAM_MEMBER_1_VIVA_AND_RELEASE.md)
 - [Member 1 Final Release Checklist](TEAM_MEMBER_1_RELEASE_CHECKLIST.md)
 - [Repository README](../README.md) - entry point for the whole project.
