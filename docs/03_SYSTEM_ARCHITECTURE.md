@@ -30,7 +30,7 @@ evidence that the full system is implemented.
 | Stage 1 prototype (`visual-mvp/`) | Self-contained Streamlit app, CSV fixtures and illustrative evaluation values | Implemented prototype; separate from the full system; evaluation values are not measured results |
 | Shared contracts (`src/triage/core/`) | `enums.py`, `models.py`, `exceptions.py`, `__init__.py`; `tests/unit/test_contracts.py` | Implemented and unit-tested (M1-02); team review pending |
 | Configuration (`src/triage/config/`) | `settings.py`, `__init__.py`; `tests/unit/test_settings.py` | Implemented and unit-tested (M1-03) |
-| Storage and audit (`src/triage/storage/`) | `schema.sql`, `db.py` implemented and tested; repository/audit write layer pending | Partially implemented (M1-04); repositories/audit planned M1-05 |
+| Storage and audit (`src/triage/storage/`) | `schema.sql`, `db.py`, `repository.py`, `audit.py` implemented and tested; seed script implemented | Implemented and unit-tested (M1-04/M1-05); API integration pending |
 | FastAPI backend (`src/triage/api/`) | Package placeholder only | Not implemented |
 | ASR/NLP/LLM (`speech/`, `nlp/`, `llm/`) | Package placeholders only | Not implemented |
 | RAG/agent/safety (`rag/`, `agent/`, `safety/`) | Package placeholders only | Not implemented |
@@ -38,7 +38,7 @@ evidence that the full system is implemented.
 | Full dashboard (`app/`) | Safe placeholder entry point | Not implemented |
 | Synthetic full-system datasets (`data/scenarios/`, `graph/`, `protocols/`, `audio/`) | README placeholders only | Not implemented |
 | Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | `seed_db.py` implemented and tested; other scripts TODO; `validate_data.py` does not exist | Partially implemented (seed/init only) |
-| Tests (`tests/`) | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py` | Unit tests for contracts/settings/storage schema/helpers/seed only; repository/API/integration tests not implemented |
+| Tests (`tests/`) | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py` | Unit tests for contracts/settings/storage schema/helpers/seed/repositories/audit; API/integration tests not implemented |
 
 The repository uses the canonical `src/triage/` layout. The Stage 1
 `visual-mvp/` prototype remains intentionally self-contained and is not modified by
@@ -709,6 +709,13 @@ M1-04 provisional resolutions (implemented and tested; pending team confirmation
   `protocols/provenance.json`; actual fixture delivery remains with M2/M3/M4.
 - `OD-09`: `schema_version(version INTEGER PRIMARY KEY, applied_at TEXT)` with
   version 1 inserted idempotently by `schema.sql`; `get_schema_version` reads it.
+
+M1-05 implementation note: repository methods use parameterized SQL and short-lived
+connections; `SQLiteAuditRepository.append` assigns per-case `seq` under
+`BEGIN IMMEDIATE`; `SQLiteCaseRepository.set_status` rejects `approved`/`rejected`
+outcomes, and only `SQLiteReviewRepository.record_decision` performs those
+transitions atomically with review insertion and audit event; terminal cases cannot
+be edited.
 
 No full-system implementation or benchmark result is claimed by this document until
 the corresponding subtask is implemented and verified.

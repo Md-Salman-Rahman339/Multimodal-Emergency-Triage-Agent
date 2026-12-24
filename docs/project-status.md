@@ -27,10 +27,10 @@ are illustrative and not measured results); otherwise use "Scaffolded" or "Plann
 | Safety rules | Documented design; code planned | `src/triage/safety/__init__.py`; policies in docs | Implement fail-closed validation and tests |
 | FastAPI backend | Planned | `src/triage/api/__init__.py` only | Build app factory/routes against proposed contract |
 | SQLite schema, database helpers and seeding | Implemented and unit-tested | `src/triage/storage/schema.sql`, `db.py`; `scripts/seed_db.py`; `tests/unit/test_storage.py` | Deliver real synthetic fixtures from M2/M3/M4; run seed against them |
-| SQLite repositories and audit write layer | Planned | `src/triage/storage/` has no `repository.py`/`audit.py` yet | Implement CRUD, review transaction and ordered append-only audit in M1-05 |
+| SQLite repositories and audit write layer | Implemented and unit-tested | `src/triage/storage/repository.py`, `audit.py`; `tests/unit/test_repository.py`, `test_audit.py` | Wire repositories into API dependencies/endpoints (M1-07/M1-08/M1-10) |
 | Full Streamlit dashboard (`app/`) | Planned | `app/app.py` placeholder; UI dependencies optional | Implement six pages with empty/error states calling API |
 | Evaluation harness | Planned | `src/triage/evaluation/__init__.py`; runner TODO | Implement metrics on held-out synthetic data |
-| Tests | Initial unit coverage | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py` (113 tests passing offline) | Add repository/API/integration tests as modules are implemented |
+| Tests | Initial unit coverage | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py` (136 tests passing offline) | Add API/integration tests as modules are implemented |
 | Deployment | Local workflow planned; Stage 1 visual demo deployed | `docs/19_DEPLOYMENT_GUIDE.md`; visual-mvp README | Document full runnable commands after entry points exist |
 | License | Not selected | No `LICENSE` file present in inventory | Select a license with project/University approval before distribution |
 
@@ -57,11 +57,11 @@ UI/evaluation groups, and Ruff/MyPy/pytest configuration. These declarations do 
 confirm successful installation of the full dependency set, model availability,
 external provider selection, API behavior, dataset presence, or benchmark results.
 
-Current verified scope: shared contracts, settings and SQLite schema/helpers/seed
-tests pass offline in a Python 3.12.7 environment (`pytest`: 113 passed; `ruff check`,
-`ruff format --check` and strict `mypy` pass). No FastAPI route, repository/audit
-write layer, dataset validation, evaluation metric or other runtime behavior is
-claimed until its subtask is implemented and verified.
+Current verified scope: shared contracts, settings, SQLite schema/helpers/seed and
+repository/audit tests pass offline in a Python 3.12.7 environment (`pytest`: 136
+passed; `ruff check`, `ruff format --check` and strict `mypy` pass). No FastAPI route,
+dataset validation, evaluation metric or other runtime behavior is claimed until its
+subtask is implemented and verified.
 
 ## Recommended First Implementation Task
 
@@ -69,5 +69,5 @@ claimed until its subtask is implemented and verified.
    alignment additions and open decisions OD-01..OD-09 in
    `docs/03_SYSTEM_ARCHITECTURE.md` (OD-03/05/07/09 now have M1-04 provisional
    resolutions awaiting confirmation).
-2. Implement repositories and ordered audit persistence (M1-05), then dataset
-   validation (M1-06) once M2/M3/M4 fixtures arrive.
+2. Implement dataset validation (M1-06) once M2/M3/M4 fixtures arrive, then the
+   FastAPI factory and endpoints (M1-07/M1-08) against the tested repositories.

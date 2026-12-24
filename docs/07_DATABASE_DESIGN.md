@@ -3,11 +3,11 @@
 ## 1. Status and Scope
 
 This is the **target schema** for the full system. SQLite is used locally; no
-database file is committed. Implementation status (2026-12-24): `schema.sql` and
-`db.py` are implemented in `src/triage/storage/` and tested; `scripts/seed_db.py`
-loads synthetic graph/resource fixtures and optional protocol provenance in one
-transaction. Repository and audit write helpers remain planned for M1-05. Stage 1
-`visual-mvp/` uses CSV files only. All data is synthetic.
+database file is committed. Implementation status (2026-12-24): `schema.sql`,
+`db.py`, `repository.py` and `audit.py` are implemented in `src/triage/storage/` and
+tested; `scripts/seed_db.py` loads synthetic graph/resource fixtures and optional
+protocol provenance in one transaction. Stage 1 `visual-mvp/` uses CSV files only.
+All data is synthetic.
 
 - Engine: SQLite 3 via Python `sqlite3` (standard library).
 - Location: `DB_PATH` environment variable (default `./data/triage.sqlite3`),
@@ -426,23 +426,45 @@ seed; they come from M3/M1 runtime code and operator flows.
 The full schema lives in `src/triage/storage/schema.sql`. Repository and test
 coverage for each table is completed in M1-05/M1-11.
 
-## 7. Repository Interface (Target)
+## 7. Repository and Audit Implementation (M1-05)
 
-```python
-class CaseRepository(Protocol):
-    def create_case(self, case: EmergencyCase) -> EmergencyCase: ...
-    def get_case(self, case_id: str) -> EmergencyCase | None: ...
-    def update_status(self, case_id: str, status: CaseStatus) -> None: ...
-    def save_patient_fields(self, info: PatientInformation) -> None: ...
+Implemented concrete SQLite classes (each opens short-lived connections with foreign
+keys and row factory enabled; writes use `BEGIN IMMEDIATE` transactions and only
+parameterized value binding):
 
+| Class | Implemented operations |
+|---|---|
+| `SQLiteCaseRepository` | `create`, `get`, `save_fields`, `save_transcript`, `update_transcript`, `set_status`, `list_recent` |
+| `SQLiteAmbulanceRepository` | `list`, `get`, `upsert` |
+| `SQLiteHospitalRepository` | `list`, `get`, `upsert` (facilities replaced atomically) |
+| `SQLiteRouteRepository` | `save`, `get`, `list_for_case` |
+| `SQLiteRecommendationRepository` | `save`, `get`, `list_for_case`, `get_latest_for_case`, `save_hospitals`, `list_hospitals`, `save_sources`, `list_sources` |
+| `SQLiteProtocolRepository` | `upsert_document`, `get_document`, `list_documents`, `upsert_chunk`, `get_chunk`, `list_chunks` |
+| `SQLiteReviewRepository` | `get_for_case`, `record_decision` |
+| `SQLiteAuditRepository` | `append`, `list_for_case`, `list_events` |
 
-class AuditRepository(Protocol):
-    def append(self, event: AuditEvent) -> str: ...
-    def list_for_case(self, case_id: str) -> list[AuditEvent]: ...
-```
+Behavior and safety rules:
 
-These protocols are proposals for Member 1 and Member 3 to agree in
-[INTERFACE_AGREEMENT.md](INTERFACE_AGREEMENT.md) before coding.
+- `SQLiteCaseRepository.set_status` permits only non-review transitions
+  (`received -> processing|failed`, `processing -> pending_review|failed`), rejects
+  all other transitions, and rejects direct `approved`/`rejected` targets. Only
+  `SQLiteReviewRepository.record_decision` can approve or reject.
+- `record_decision` runs in one transaction: verifies a `pending_review` case, no
+  existing review, and a latest recommendation in `pending_review`; inserts the
+  review, updates case and recommendation status, and appends the required
+  `review_approved` or `review_rejected` audit event. Concurrent decisions yield one
+  winner and one conflict.
+- `SQLiteAuditRepository.append` assigns the next per-case `seq` inside
+  `BEGIN IMMEDIATE` (ignoring any caller-supplied `seq`), generates an ID when needed,
+  and uses UTC timestamps. `list_for_case` orders by `seq`; `list_events` supports
+  bounded limits and optional case/type filters.
+- Terminal cases (`approved`, `rejected`, `failed`) cannot be edited through
+  `save_fields`, `save_transcript` or `update_transcript`.
+- Invalid foreign-key/constraint input is mapped to domain exceptions
+  (`NotFoundError`, `ConflictError`, or `TriageValidationError`) where defined by the
+  method; resources return Pydantic models (`AmbulanceInfo`, `HospitalInfo`) and
+  storage records are typed dataclasses (`StoredRoute`, protocol/recommendation
+  entries).
 
 ## 8. Data Integrity Rules
 
@@ -467,8 +489,16 @@ These protocols are proposals for Member 1 and Member 3 to agree in
 - Repository round-trips every Pydantic model.
 - Parameterized queries verified by a payload containing quotes/semicolons.
 
-M1-04 verification already covers: schema applies cleanly twice, required tables and
+M1-04 verification covers: schema applies cleanly twice, required tables and
 `schema_version` exist, FK/CHECK constraints reject invalid cases/patients/resources/
 edges/recommendations/routes/reviews, transaction commit/rollback, seed idempotence,
 `--reset`, `--init-only`, clear missing/malformed fixture errors, and full rollback on
-a fixture FK failure. Repository and audit ordering tests belong to M1-05/M1-11.
+a fixture FK failure.
+
+M1-05 verification covers: case/patient/resource/route/recommendation/protocol
+repository round-trips and conflicts, terminal-case edit rejection, invalid status
+transitions and review-only status protection, atomic approve/reject with audit
+event, duplicate/concurrent review decisions (one winner), ordered per-case audit
+sequences, atomic concurrent audit appends, filters/limits, missing-case rejection,
+and duplicate audit ID rejection. API and full integration coverage remains
+M1-11/M1-12.

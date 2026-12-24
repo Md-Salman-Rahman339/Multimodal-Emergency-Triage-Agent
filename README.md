@@ -102,14 +102,14 @@ clinical validation; no real-time data.
 | Full-system documentation (24 docs + companions) | **Written** (describes target behaviour; distinguishes planned vs implemented) |
 | Shared Pydantic contracts in `src/triage/core/` | **Implemented** (enums, models, exceptions; offline contract tests passing) |
 | Application settings in `src/triage/config/` | **Implemented** (validated `.env` loading, secret-safe `SecretStr`; offline tests passing) |
-| SQLite schema, DB helpers and seed script (`src/triage/storage/`, `scripts/seed_db.py`) | **Implemented** (`schema.sql`, `db.py`, transactional/idempotent `seed_db.py`; offline tests passing); repositories/audit planned |
+| SQLite storage (`src/triage/storage/`, `scripts/seed_db.py`) | **Implemented** (`schema.sql`, `db.py`, repositories, ordered audit log, transactional/idempotent `seed_db.py`; offline tests passing) |
 | FastAPI backend in `src/triage/api/` | **Planned** |
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
 | RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
 | Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`; other test directories empty) |
+| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py`; other test directories empty) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -237,8 +237,9 @@ family (dev/held-out) with frozen hashes and label review. Details:
 ## 12. Database Design
 
 SQLite schema implemented in `src/triage/storage/schema.sql` with connection and
-transaction helpers in `db.py` and the transactional seed script `scripts/seed_db.py`
-(repositories and audit write layer are planned for M1-05). Tables:
+transaction helpers in `db.py`, repositories/audit persistence in `repository.py` /
+`audit.py`, and the transactional seed script `scripts/seed_db.py` (API wiring is
+planned). Tables:
 `emergency_cases`, `patient_information`, `ambulances`, `hospitals`,
 `hospital_facilities`, `road_nodes`, `road_edges`, `routes`, `recommendations`,
 `recommendation_hospitals`, `recommendation_sources`, `protocol_documents`,
@@ -440,9 +441,10 @@ python scripts/check_sensitive_files.py
 ```
 
 Current test suite contains `tests/unit/test_import.py`,
-`tests/unit/test_contracts.py`, `tests/unit/test_settings.py` and
-`tests/unit/test_storage.py` (unit tests only; repository, API, integration and
-evaluation tests are planned). Target tests and metrics:
+`tests/unit/test_contracts.py`, `tests/unit/test_settings.py`,
+`tests/unit/test_storage.py`, `tests/unit/test_audit.py` and
+`tests/unit/test_repository.py` (unit tests only; API, integration and evaluation
+tests are planned). Target tests and metrics:
 [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology
