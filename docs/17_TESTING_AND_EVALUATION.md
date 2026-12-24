@@ -8,7 +8,9 @@ Dashboard contains illustrative demo values, which are not measurements and must
 be cited as results. Current offline tests are `tests/unit/test_import.py`,
 `tests/unit/test_contracts.py` (shared contract validation/serialization, 61 tests)
 and `tests/unit/test_settings.py` (settings loading/validation/secret masking, 40
-tests); storage, API, integration and evaluation tests remain planned.
+tests) plus `tests/unit/test_storage.py` (schema constraints, DB helpers,
+transaction rollback and seed script, 11 tests); repository, API, integration and
+evaluation tests remain planned.
 
 ## 2. Testing Pyramid
 

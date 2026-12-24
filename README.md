@@ -102,14 +102,14 @@ clinical validation; no real-time data.
 | Full-system documentation (24 docs + companions) | **Written** (describes target behaviour; distinguishes planned vs implemented) |
 | Shared Pydantic contracts in `src/triage/core/` | **Implemented** (enums, models, exceptions; offline contract tests passing) |
 | Application settings in `src/triage/config/` | **Implemented** (validated `.env` loading, secret-safe `SecretStr`; offline tests passing) |
+| SQLite schema, DB helpers and seed script (`src/triage/storage/`, `scripts/seed_db.py`) | **Implemented** (`schema.sql`, `db.py`, transactional/idempotent `seed_db.py`; offline tests passing); repositories/audit planned |
 | FastAPI backend in `src/triage/api/` | **Planned** |
-| SQLite schema/repositories/audit in `src/triage/storage/` | **Planned** |
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
 | RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
 | Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`; other test directories empty) |
+| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`; other test directories empty) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -236,15 +236,19 @@ family (dev/held-out) with frozen hashes and label review. Details:
 
 ## 12. Database Design
 
-SQLite (proposed schema, not yet implemented): `emergency_cases`,
-`patient_information`, `ambulances`, `hospitals`, `hospital_facilities`,
-`road_nodes`, `road_edges`, `routes`, `recommendations`,
+SQLite schema implemented in `src/triage/storage/schema.sql` with connection and
+transaction helpers in `db.py` and the transactional seed script `scripts/seed_db.py`
+(repositories and audit write layer are planned for M1-05). Tables:
+`emergency_cases`, `patient_information`, `ambulances`, `hospitals`,
+`hospital_facilities`, `road_nodes`, `road_edges`, `routes`, `recommendations`,
 `recommendation_hospitals`, `recommendation_sources`, `protocol_documents`,
-`protocol_chunks`, `audit_logs`, `human_reviews`. Text UUID PKs, ISO-8601 UTC
-timestamps, enums enforced by CHECK, foreign keys enabled, parameterized SQL,
-append-only audit events with per-case sequence, state machine
-`received -> processing -> pending_review -> approved|rejected`. ERD and DDL sketch:
-[docs/07_DATABASE_DESIGN.md](docs/07_DATABASE_DESIGN.md).
+`protocol_chunks`, `audit_logs`, `human_reviews`, `schema_version`. Text UUID PKs,
+ISO-8601 UTC timestamps, enums enforced by CHECK, foreign keys enabled, parameterized
+SQL, append-only audit events with per-case sequence, state machine
+`received -> processing -> pending_review -> approved|rejected`. ERD and details:
+[docs/07_DATABASE_DESIGN.md](docs/07_DATABASE_DESIGN.md). Full-system graph/resource
+fixtures are still pending from the data owners; initialize the schema today with
+`python scripts/seed_db.py --init-only`.
 
 ## 13. Backend Architecture
 
@@ -396,11 +400,13 @@ streamlit run app.py
 
 Live demo: <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
 
-**Full system (target commands - do not work until implemented):**
+**Full system (target commands - seed schema init works; runtime commands require later
+subtasks and full fixtures):**
 
 ```powershell
+python scripts/seed_db.py --init-only
 python scripts/validate_data.py
-python scripts/seed_db.py
+python scripts/seed_db.py --data-dir data
 python scripts/build_index.py --corpus data/protocols --out data/index
 $env:PYTHONPATH = "src"
 uvicorn triage.api.main:app --reload --port 8000
@@ -434,9 +440,9 @@ python scripts/check_sensitive_files.py
 ```
 
 Current test suite contains `tests/unit/test_import.py`,
-`tests/unit/test_contracts.py` and `tests/unit/test_settings.py` (contract and
-settings unit tests only; storage, API, integration and evaluation tests are
-planned). Target tests and metrics:
+`tests/unit/test_contracts.py`, `tests/unit/test_settings.py` and
+`tests/unit/test_storage.py` (unit tests only; repository, API, integration and
+evaluation tests are planned). Target tests and metrics:
 [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology

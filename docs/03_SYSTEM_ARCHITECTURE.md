@@ -30,15 +30,15 @@ evidence that the full system is implemented.
 | Stage 1 prototype (`visual-mvp/`) | Self-contained Streamlit app, CSV fixtures and illustrative evaluation values | Implemented prototype; separate from the full system; evaluation values are not measured results |
 | Shared contracts (`src/triage/core/`) | `enums.py`, `models.py`, `exceptions.py`, `__init__.py`; `tests/unit/test_contracts.py` | Implemented and unit-tested (M1-02); team review pending |
 | Configuration (`src/triage/config/`) | `settings.py`, `__init__.py`; `tests/unit/test_settings.py` | Implemented and unit-tested (M1-03) |
-| Storage and audit (`src/triage/storage/`) | Package placeholder only | Not implemented |
+| Storage and audit (`src/triage/storage/`) | `schema.sql`, `db.py` implemented and tested; repository/audit write layer pending | Partially implemented (M1-04); repositories/audit planned M1-05 |
 | FastAPI backend (`src/triage/api/`) | Package placeholder only | Not implemented |
 | ASR/NLP/LLM (`speech/`, `nlp/`, `llm/`) | Package placeholders only | Not implemented |
 | RAG/agent/safety (`rag/`, `agent/`, `safety/`) | Package placeholders only | Not implemented |
 | Routing/resources (`routing/`, `resources/`) | Package placeholders only | Not implemented |
 | Full dashboard (`app/`) | Safe placeholder entry point | Not implemented |
 | Synthetic full-system datasets (`data/scenarios/`, `graph/`, `protocols/`, `audio/`) | README placeholders only | Not implemented |
-| Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | Docstring/TODO placeholders; `validate_data.py` does not exist | Not implemented |
-| Tests (`tests/`) | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py` | Contract/settings unit tests only; storage/API/integration tests not implemented |
+| Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | `seed_db.py` implemented and tested; other scripts TODO; `validate_data.py` does not exist | Partially implemented (seed/init only) |
+| Tests (`tests/`) | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py` | Unit tests for contracts/settings/storage schema/helpers/seed only; repository/API/integration tests not implemented |
 
 The repository uses the canonical `src/triage/` layout. The Stage 1
 `visual-mvp/` prototype remains intentionally self-contained and is not modified by
@@ -698,6 +698,17 @@ are not silently resolved or used to alter another owner's contract without revi
 | OD-07 | Full-system fixture formats and delivery schedule for scenario JSONL, resource/graph CSVs and protocol provenance; confirm `validate_data.py` rules and `seed_db.py` inputs. | All | M1-04/M1-06 |
 | OD-08 | Supported local Python environment (project declares `>=3.10,<3.13`; current workspace `.venv` is an unusable 3.14.5 environment) and full dependency installation for running tests. | All | M1-02 verification |
 | OD-09 | `schema_version` table primary key/uniqueness and migration/versioning convention in `schema.sql`. | M1 | M1-04 DDL |
+
+M1-04 provisional resolutions (implemented and tested; pending team confirmation):
+
+- `OD-03`: SQLite `patient_information.age_years` accepts `0..120`, matching the
+  core contract, instead of the earlier `> 0` sketch.
+- `OD-05`: `human_reviews.case_id` is `UNIQUE`, enforcing at most one decision per
+  case at the database level in addition to the review transaction.
+- `OD-07`: `scripts/seed_db.py` accepts the documented graph CSVs plus optional
+  `protocols/provenance.json`; actual fixture delivery remains with M2/M3/M4.
+- `OD-09`: `schema_version(version INTEGER PRIMARY KEY, applied_at TEXT)` with
+  version 1 inserted idempotently by `schema.sql`; `get_schema_version` reads it.
 
 No full-system implementation or benchmark result is claimed by this document until
 the corresponding subtask is implemented and verified.

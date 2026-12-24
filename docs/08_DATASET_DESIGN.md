@@ -210,6 +210,9 @@ Requirements:
 ## 11. Generation Script Contract
 
 `scripts/generate_scenarios.py` should accept deterministic CLI arguments such as
-`--seed`, `--count`, `--out-dir`, and write JSONL + manifest. `scripts/seed_db.py`
-loads CSVs/JSONL into SQLite within one transaction. Both scripts are idempotent for
-the same seed and inputs. They are TODO placeholders in the repository today.
+`--seed`, `--count`, `--out-dir`, and write JSONL + manifest; it remains a TODO
+placeholder owned by Member 2. `scripts/seed_db.py` is implemented (M1-04): it loads
+the graph/resource CSVs above and optional `data/protocols/provenance.json` into
+SQLite within one transaction, upserts idempotently, supports `--reset` and
+`--init-only`, and parses `ambulances.equipment` as a JSON string array or `;`/`|`
+separated tokens. Full-system fixture files are still not present in the repository.

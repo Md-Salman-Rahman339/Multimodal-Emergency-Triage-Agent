@@ -2,8 +2,11 @@
 
 ## 1. Status and Scope
 
-This is a **proposed** schema for the full system. SQLite is used locally; no
-database file, DDL or repository is implemented in `src/triage/storage/` yet. Stage 1
+This is the **target schema** for the full system. SQLite is used locally; no
+database file is committed. Implementation status (2026-12-24): `schema.sql` and
+`db.py` are implemented in `src/triage/storage/` and tested; `scripts/seed_db.py`
+loads synthetic graph/resource fixtures and optional protocol provenance in one
+transaction. Repository and audit write helpers remain planned for M1-05. Stage 1
 `visual-mvp/` uses CSV files only. All data is synthetic.
 
 - Engine: SQLite 3 via Python `sqlite3` (standard library).
@@ -222,7 +225,7 @@ Index: `idx_cases_status_created (status, created_at)`, `idx_cases_created (crea
 | `location_text` | TEXT | NULL |
 | `location_node_id` | TEXT | NULL, FK -> `road_nodes(node_id)` |
 | `symptoms_json` | TEXT | NOT NULL, JSON array (validated list[str]) |
-| `age_years` | INTEGER | NULL CHECK (`age_years` IS NULL OR 0 < `age_years` <= 120) |
+| `age_years` | INTEGER | NULL CHECK (`age_years` IS NULL OR 0 <= `age_years` <= 120) |
 | `consciousness` | TEXT | NOT NULL CHECK IN ('conscious','unconscious','unknown') |
 | `breathing` | TEXT | NOT NULL CHECK IN ('normal','difficult','absent','unknown') |
 | `missing_fields_json` | TEXT | NOT NULL, JSON array |
@@ -231,6 +234,8 @@ Index: `idx_cases_status_created (status, created_at)`, `idx_cases_created (crea
 | `updated_at` | TEXT | NOT NULL |
 
 Unknown values are stored as literal `unknown`/NULL/empty list, never guessed.
+The implemented DDL allows `age_years = 0` to match the shared contract (OD-03,
+pending team confirmation); the earlier sketch's strict `> 0` was inconsistent.
 
 ### 4.3 `ambulances`
 
@@ -351,7 +356,9 @@ UNIQUE `(case_id, seq)` to preserve order; index on `case_id, seq`.
 | `decided_at` | TEXT | NOT NULL |
 
 A case in `pending_review` may receive a decision; the backend must reject duplicate
-decisions for a closed case unless an explicit reopen flow is designed.
+decisions for a closed case unless an explicit reopen flow is designed. The
+implemented schema enforces at most one review per case with `UNIQUE(case_id)`
+(OD-05, pending team confirmation) in addition to the transactional state guard.
 
 ## 5. State Transitions
 
@@ -377,7 +384,7 @@ current status and emit audit events in the same transaction when possible.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS schema_version (
-    version INTEGER NOT NULL,
+    version INTEGER PRIMARY KEY,
     applied_at TEXT NOT NULL
 );
 
@@ -397,8 +404,27 @@ CREATE TABLE IF NOT EXISTS emergency_cases (
 -- Additional tables follow the specifications above.
 ```
 
-The full schema will live in `src/triage/storage/schema.sql`; every table gets a
-matching Pydantic model and repository test.
+### 4.11 Seed Inputs and Reset Semantics (Implemented, M1-04)
+
+`scripts/seed_db.py` loads synthetic fixtures from `<data-dir>/graph/`:
+
+- required CSVs: `nodes.csv`, `edges.csv`, `ambulances.csv`, `hospitals.csv`,
+  `hospital_facilities.csv` with the columns in
+  [08_DATASET_DESIGN.md](08_DATASET_DESIGN.md);
+- optional `protocols/provenance.json` (list of entries, `documents` list, or
+  `doc_id`-keyed object) for `protocol_documents` metadata;
+- `ambulances.equipment` accepts a JSON string array or `;`/`|` separated values.
+
+Default seeding is idempotent (upsert by primary/natural key) and all rows are
+written in one `BEGIN IMMEDIATE` transaction; any parse, constraint, or FK failure
+rolls the whole load back. `--reset` clears all data tables (child-first) inside the
+same transaction before seeding; it is destructive. `--init-only` creates/applies
+the schema without requiring fixtures. `--db-path` overrides `DB_PATH` from settings.
+`protocol_chunks`, cases, recommendations, routes and audits are not created by
+seed; they come from M3/M1 runtime code and operator flows.
+
+The full schema lives in `src/triage/storage/schema.sql`. Repository and test
+coverage for each table is completed in M1-05/M1-11.
 
 ## 7. Repository Interface (Target)
 
@@ -440,3 +466,9 @@ These protocols are proposals for Member 1 and Member 3 to agree in
 - Audit sequence numbers are unique and ordered.
 - Repository round-trips every Pydantic model.
 - Parameterized queries verified by a payload containing quotes/semicolons.
+
+M1-04 verification already covers: schema applies cleanly twice, required tables and
+`schema_version` exist, FK/CHECK constraints reject invalid cases/patients/resources/
+edges/recommendations/routes/reviews, transaction commit/rollback, seed idempotence,
+`--reset`, `--init-only`, clear missing/malformed fixture errors, and full rollback on
+a fixture FK failure. Repository and audit ordering tests belong to M1-05/M1-11.
