@@ -2,7 +2,7 @@
 
 ## Role: System Architecture, Backend, Database and Data Engineering
 
-**Name:** [Full Name]  
+**Name:** Md.Salman Rohoman Nayeem  
 **Estimated effort:** 90-112 person-hours  
 **Primary ownership:** `src/triage/api/`, `src/triage/storage/`, `src/triage/config/`,
 `src/triage/core/` (shared), synthetic data validation and seeding.
