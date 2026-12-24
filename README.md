@@ -104,13 +104,13 @@ clinical validation; no real-time data.
 | Application settings in `src/triage/config/` | **Implemented** (validated `.env` loading, secret-safe `SecretStr`; offline tests passing) |
 | SQLite storage (`src/triage/storage/`, `scripts/seed_db.py`) | **Implemented** (`schema.sql`, `db.py`, repositories, ordered audit log, transactional/idempotent `seed_db.py`; offline tests passing) |
 | Synthetic dataset validation (`scripts/validate_data.py`) | **Implemented** (graph/connectivity, resources, scenarios/gold, split leakage, provenance and PII checks; completed and tested M1-06) |
-| FastAPI backend in `src/triage/api/` | **Planned** |
+| FastAPI backend in `src/triage/api/` | **Implemented with injected fakes** (`main.py`, DI `deps.py`, error envelope, schemas, services and all documented routers; API + integration tests pass; real M2/M3/M4 orchestrator/adapters pending) |
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
 | RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
 | Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py`, `test_validate_data.py`; other test directories empty) |
+| Tests | **In progress** (`tests/unit/` contract/settings/storage/audit/repository/validation, `tests/api/` 29 API/security tests, `tests/integration/` 4 workflow tests; 178 passing offline; real-model/Streamlit/evaluation tests still planned) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -255,14 +255,16 @@ fixtures are still pending from the data owners; initialize the schema today wit
 
 ## 13. Backend Architecture
 
-FastAPI app factory with injected dependencies (settings, orchestrator, repositories,
-resource services), routers for emergency text/audio, case fetch, transcript edit,
-field correction, resource listing, recommendation recompute, review approve/reject,
-audit logs, evaluation summary, health. Common error envelope with safe messages and
-correlation id. Review state transitions enforced only via review endpoints. Proposed
-contracts and per-endpoint validation/errors/testing:
-[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md). None of these routes
-is implemented yet.
+FastAPI app factory and implementation are in `src/triage/api/` with injected
+dependencies (settings, orchestrator, repositories), routers for emergency
+text/audio, case detail, transcript edit, field correction, ambulance/hospital
+listing, recommendation recompute, review approve/reject, audit logs, evaluation
+summary and health. The common error envelope carries safe messages and correlation
+IDs; terminal/review state transitions are enforced server-side and only review
+endpoints can approve or reject. The module-level app starts safely with a 503
+placeholder orchestrator until real adapters are injected; all routes are tested
+offline with `tests/fakes.py` and temporary SQLite. Implemented contract notes:
+[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md).
 
 ## 14. Frontend Architecture
 
@@ -403,8 +405,8 @@ streamlit run app.py
 
 Live demo: <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
 
-**Full system (target commands - seed schema init works; runtime commands require later
-subtasks and full fixtures):**
+**Full system (implemented seeds/validation/API shell; real orchestrator adapters,
+fixtures, index and UI remain later work):**
 
 ```powershell
 python scripts/seed_db.py --init-only
@@ -418,17 +420,25 @@ streamlit run app/app.py
 python scripts/run_evaluation.py --split test --out experiments/run-001
 ```
 
+The default `triage.api.main:app` serves `/docs`, `/api/health`, resources, audit and
+an explicit not-measured evaluation summary, and returns safe `503` for
+pipeline/recompute routes until Member 3's orchestrator is injected through
+`create_app`. `validate_data.py` currently reports missing fixtures because
+`data/` holds placeholders; real fixtures/adapters/index/UI/evaluation commands
+remain pending Member 2/3/4 work.
+
 ## 21. API Documentation
 
-Proposed endpoints are documented in
-[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md):
-`POST /api/emergency/text`, `POST /api/emergency/audio`,
-`GET /api/emergency/{case_id}`, `GET /api/ambulances`, `GET /api/hospitals`,
+Implemented endpoints are documented in
+[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md) and generated as
+OpenAPI by FastAPI: `POST /api/emergency/text`, `POST /api/emergency/audio`,
+`GET /api/emergency/{case_id}`, `POST /api/emergency/{case_id}/transcript`,
+`PUT /api/emergency/{case_id}/fields`, `GET /api/ambulances`, `GET /api/hospitals`,
 `POST /api/recommendations`, `POST /api/reviews/{case_id}/approve`,
 `POST /api/reviews/{case_id}/reject`, `GET /api/audit-logs`,
-`GET /api/evaluation/summary`, plus proposed operator-edit/health routes. These are
-**proposed contracts, not implemented endpoints**. When implemented, OpenAPI docs
-will be served at `http://127.0.0.1:8000/docs`.
+`GET /api/evaluation/summary`, `GET /api/health`. Run the API locally and open
+`http://127.0.0.1:8000/docs` for OpenAPI docs. Request authentication (`API_KEY`) is
+not enforced yet; this is local academic-simulation scope only.
 
 ## 22. Testing Commands
 
@@ -442,11 +452,11 @@ mypy
 python scripts/check_sensitive_files.py
 ```
 
-Current test suite contains `tests/unit/test_import.py`,
-`tests/unit/test_contracts.py`, `tests/unit/test_settings.py`,
-`tests/unit/test_storage.py`, `tests/unit/test_audit.py`,
-`tests/unit/test_repository.py` and `tests/unit/test_validate_data.py` (unit tests
-only; API, integration and evaluation tests are planned). Target tests and metrics:
+Current test suite contains unit tests in `tests/unit/` (contracts, settings,
+storage/seed, audit, repositories, dataset validation), 29 API/security tests in
+`tests/api/` and 4 end-to-end backend workflow tests in `tests/integration/` using
+fakes and temporary SQLite (178 tests passing offline). Real-model, Streamlit/E2E
+and measured evaluation tests remain planned. Target tests and metrics:
 [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology

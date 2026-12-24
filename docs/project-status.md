@@ -26,12 +26,12 @@ are illustrative and not measured results); otherwise use "Scaffolded" or "Plann
 | Ambulance/hospital selection | Planned | `src/triage/resources/__init__.py` only | Implement filter-first deterministic selection |
 | Agent/tool orchestration | Planned | `src/triage/agent/__init__.py` only | Implement allowlisted injected tools and bounded orchestration |
 | Safety rules | Documented design; code planned | `src/triage/safety/__init__.py`; policies in docs | Implement fail-closed validation and tests |
-| FastAPI backend | Planned | `src/triage/api/__init__.py` only | Build app factory/routes against proposed contract |
+| FastAPI backend | Implemented and tested with fakes | `src/triage/api/main.py`, `deps.py`, `errors.py`, `schemas.py`, `services.py`, `routes/*`; `tests/api/`; `tests/integration/test_workflow.py` | Integrate real M2/M3/M4 adapters via `create_app`; enforce auth before any non-local exposure |
 | SQLite schema, database helpers and seeding | Implemented and unit-tested | `src/triage/storage/schema.sql`, `db.py`; `scripts/seed_db.py`; `tests/unit/test_storage.py` | Deliver real synthetic fixtures from M2/M3/M4; run seed against them |
-| SQLite repositories and audit write layer | Implemented and unit-tested | `src/triage/storage/repository.py`, `audit.py`; `tests/unit/test_repository.py`, `test_audit.py` | Wire repositories into API dependencies/endpoints (M1-07/M1-08/M1-10) |
+| SQLite repositories and audit write layer | Implemented and unit-tested | `src/triage/storage/repository.py`, `audit.py`; `tests/unit/test_repository.py`, `test_audit.py` | Exposed through API routes; integrate real orchestrator/resources and fixtures |
 | Full Streamlit dashboard (`app/`) | Planned | `app/app.py` placeholder; UI dependencies optional | Implement six pages with empty/error states calling API |
 | Evaluation harness | Planned | `src/triage/evaluation/__init__.py`; runner TODO | Implement metrics on held-out synthetic data |
-| Tests | Initial unit coverage | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py`, `test_validate_data.py` (145 tests passing offline) | Add API/integration tests as modules are implemented |
+| Tests | Unit, API and integration coverage (fakes/temp DB) | `tests/unit/` (7 files, 149 tests including import smoke), `tests/api/` (6 files, 29 tests), `tests/integration/test_workflow.py` (4 tests): 178 tests passing offline | Add real-adapter integration, Streamlit/E2E and measured evaluation tests when those components exist |
 | Deployment | Local workflow planned; Stage 1 visual demo deployed | `docs/19_DEPLOYMENT_GUIDE.md`; visual-mvp README | Document full runnable commands after entry points exist |
 | License | Not selected | No `LICENSE` file present in inventory | Select a license with project/University approval before distribution |
 
@@ -59,19 +59,23 @@ confirm successful installation of the full dependency set, model availability,
 external provider selection, API behavior, dataset presence, or benchmark results.
 
 Current verified scope: shared contracts, settings, SQLite schema/helpers/seed,
-repositories/audit and synthetic dataset validation tests pass offline in a Python
-3.12.7 environment (`pytest`: 145 passed; `ruff check`, `ruff format --check` and
-strict `mypy` pass). Validation was tested with temporary synthetic fixtures; the
-real `data/` directories still contain placeholders so validation reports missing
-fixtures as expected. No FastAPI route, evaluation metric or other runtime behavior
-is claimed until its subtask is implemented and verified.
+repositories/audit, synthetic dataset validation, FastAPI backend routes/error
+envelope/security and end-to-end backend workflow tests pass offline in a Python
+3.12.7 environment with minimal dependencies (`pytest`: 178 passed; `ruff check`,
+`ruff format --check` and strict `mypy` pass). API and integration tests use
+`FakeOrchestrator` and temporary SQLite; real M2/M3/M4 adapters, real fixtures,
+Streamlit/E2E and measured evaluation are not yet verified. The default
+module-level API app returns safe 503 responses for pipeline routes until a real
+orchestrator is injected. Validation was tested with temporary synthetic fixtures;
+the real `data/` directories still contain placeholders so validation reports
+missing fixtures as expected.
 
 ## Recommended First Implementation Task
 
-1. Team review/ratification of `docs/INTERFACE_AGREEMENT.md`, including the M1-02/03
-   alignment additions and open decisions OD-01..OD-09 in
-   `docs/03_SYSTEM_ARCHITECTURE.md` (OD-03/05/07/09 now have M1-04 provisional
-   resolutions awaiting confirmation).
-2. Confirm fixture formats/delivery with M2/M3/M4 (OD-07), run
-   `scripts/validate_data.py` and `scripts/seed_db.py` on delivered data, then
-   implement the FastAPI factory/endpoints (M1-07/M1-08) against tested repositories.
+1. Team review/ratification of `docs/INTERFACE_AGREEMENT.md` and final confirmation
+   of open decisions OD-01..OD-09 (OD-01 audio ownership and OD-02 naming/signature
+   drift remain critical; OD-03/05/07/09 have provisional M1-04 resolutions).
+2. M2/M3/M4 deliver real adapters, fixtures and dashboard; inject the real
+   orchestrator/resources into `create_app`, run `validate_data.py`/`seed_db.py`
+   and verified end-to-end tests, then measure evaluation experiments.
+3. Review merge of `salman` into `main` (pending explicit maintainer confirmation).

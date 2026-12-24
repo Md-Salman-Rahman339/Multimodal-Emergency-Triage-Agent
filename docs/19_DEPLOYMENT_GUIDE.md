@@ -8,12 +8,14 @@ orchestration in scope. A separate Stage 1 visual prototype is already deployed 
 Streamlit Community Cloud (see README); that deployment is a visual demo only and
 does not run the full AI backend.
 
-Current repository state: only the `visual-mvp/` Streamlit app has a runnable full
-entry point. Contracts, settings, SQLite schema/helpers/repositories/audit and the
-`validate_data.py`/`seed_db.py` scripts are implemented and unit-tested;
-`scripts/seed_db.py --init-only` initializes a schema. The full FastAPI app, index
-builder and evaluation runner remain planned/placeholders, and full-system fixtures
-are not yet present (running `validate_data.py` now reports missing fixtures).
+Current repository state: backend contracts, settings, SQLite storage, data
+validation/seed scripts and the FastAPI API shell are implemented and unit/API/
+integration tested with fakes and temporary SQLite. The default `triage.api.main:app`
+can start for `/docs`, health, resource/audit/evaluation-shell checks, but pipeline
+routes return safe `503` until a real orchestrator is injected via `create_app`.
+Real M2/M3/M4 adapters, the full dashboard, index builder, evaluation runner and
+full-system fixtures remain pending; running `validate_data.py` now reports missing
+fixtures as expected.
 
 ## 2. Requirements
 

@@ -14,7 +14,11 @@ audit storage and concurrent appends, 9 tests) and `tests/unit/test_repository.p
 (case/resource/route/recommendation/protocol repositories, review transaction and
 concurrent decisions, 14 tests) and `tests/unit/test_validate_data.py` (graph,
 resource, scenario/gold, split leakage, protocol provenance and PII validation, 9
-tests); API, integration and evaluation tests remain planned.
+tests). API and security tests in `tests/api/` cover 29 tests with FastAPI
+`TestClient`, fakes and temporary SQLite; `tests/integration/test_workflow.py` adds
+4 end-to-end workflow tests with the fake orchestrator. Total offline suite: **178
+tests passing**. Streamlit/E2E browser tests and measured evaluation experiments
+remain planned; no metric has been measured.
 
 ## 2. Testing Pyramid
 
