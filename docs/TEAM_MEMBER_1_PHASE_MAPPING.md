@@ -154,6 +154,19 @@ later subtasks as follows:
 | OD-08 supported local Python environment | M1-02 verification |
 | OD-09 `schema_version` DDL convention | M1-04 |
 
-These are recorded as pending confirmations rather than guessed behavior. M1-02
+These are recorded as pending confirmations rather than guessed behavior.
+
+## 8. Completion Status at M1-13
+
+| Subtasks | Status summary |
+|---|---|
+| M1-01..M1-05 | Implemented, documented and unit-tested offline (contracts, settings, schema/seed, repositories/audit) |
+| M1-06 | Validator implemented/tested against temporary fixtures; real fixture run blocked until M2/M3/M4 deliveries |
+| M1-07..M1-11 | Backend API, service layer, error envelope, review/audit/evaluation routes and offline API/security/integration tests implemented (178 tests passing) |
+| M1-12 | Backend integration verified with `FakeOrchestrator` and temporary SQLite; real Member 2/3/4 integration blocked because those modules remain placeholders (documented in `18_INTEGRATION_GUIDE.md`) |
+| M1-13 | Documentation, viva notes and release checklist prepared on `salman`; `salman`→`main` merge awaits explicit confirmation |
+
+See [TEAM_MEMBER_1_RELEASE_CHECKLIST.md](TEAM_MEMBER_1_RELEASE_CHECKLIST.md) and
+[TEAM_MEMBER_1_VIVA_AND_RELEASE.md](TEAM_MEMBER_1_VIVA_AND_RELEASE.md). M1-02
 should not freeze contracts that depend on unresolved team decisions without an
 explicit, documented assumption or confirmed resolution.

@@ -31,7 +31,7 @@ are illustrative and not measured results); otherwise use "Scaffolded" or "Plann
 | SQLite repositories and audit write layer | Implemented and unit-tested | `src/triage/storage/repository.py`, `audit.py`; `tests/unit/test_repository.py`, `test_audit.py` | Exposed through API routes; integrate real orchestrator/resources and fixtures |
 | Full Streamlit dashboard (`app/`) | Planned | `app/app.py` placeholder; UI dependencies optional | Implement six pages with empty/error states calling API |
 | Evaluation harness | Planned | `src/triage/evaluation/__init__.py`; runner TODO | Implement metrics on held-out synthetic data |
-| Tests | Unit, API and integration coverage (fakes/temp DB) | `tests/unit/` (7 files, 149 tests including import smoke), `tests/api/` (6 files, 29 tests), `tests/integration/test_workflow.py` (4 tests): 178 tests passing offline | Add real-adapter integration, Streamlit/E2E and measured evaluation tests when those components exist |
+| Tests | Unit, API and integration coverage (fakes/temp DB) | `tests/unit/` (7 files, 145 tests including import smoke), `tests/api/` (6 files, 29 tests), `tests/integration/test_workflow.py` (4 tests): 178 tests passing offline | Add real-adapter integration, Streamlit/E2E and measured evaluation tests when those components exist |
 | Deployment | Local workflow planned; Stage 1 visual demo deployed | `docs/19_DEPLOYMENT_GUIDE.md`; visual-mvp README | Document full runnable commands after entry points exist |
 | License | Not selected | No `LICENSE` file present in inventory | Select a license with project/University approval before distribution |
 

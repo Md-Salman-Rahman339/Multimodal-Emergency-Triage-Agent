@@ -2,6 +2,13 @@
 
 ## 1. Presentation Structure (suggested 20-25 minutes for four members)
 
+Member 1 detailed implementation/viva notes are in
+[TEAM_MEMBER_1_VIVA_AND_RELEASE.md](TEAM_MEMBER_1_VIVA_AND_RELEASE.md). Current
+verified backend scope: contracts, settings, SQLite schema/repositories/audit,
+dataset validation and FastAPI routes/error envelope/review workflow tested offline
+with fakes and temporary databases; real M2/M3/M4 adapters and measured evaluation
+remain pending. Never present fake-orchestrator tests as real AI integration.
+
 | Section | Time | Presenter | Content |
 |---|---:|---|---|
 | 1. Problem, motivation, scope, safety disclaimer | 3 min | M1 | Bangla multimodal emergency scenario; why simulation-only; no clinical claims |
