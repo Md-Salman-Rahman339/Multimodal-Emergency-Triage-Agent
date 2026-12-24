@@ -5,8 +5,10 @@
 This document defines tests and metrics to implement. **No full-system test results
 or evaluation metrics have been measured.** The Stage 1 `visual-mvp/` Evaluation
 Dashboard contains illustrative demo values, which are not measurements and must not
-be cited as results. The only current test is `tests/unit/test_import.py` (package
-import).
+be cited as results. Current offline tests are `tests/unit/test_import.py`,
+`tests/unit/test_contracts.py` (shared contract validation/serialization, 61 tests)
+and `tests/unit/test_settings.py` (settings loading/validation/secret masking, 40
+tests); storage, API, integration and evaluation tests remain planned.
 
 ## 2. Testing Pyramid
 

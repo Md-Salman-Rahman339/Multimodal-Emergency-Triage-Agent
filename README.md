@@ -101,6 +101,7 @@ clinical validation; no real-time data.
 | Deployment of `visual-mvp/` on Streamlit Community Cloud | **Deployed** (visual demo only) |
 | Full-system documentation (24 docs + companions) | **Written** (describes target behaviour; distinguishes planned vs implemented) |
 | Shared Pydantic contracts in `src/triage/core/` | **Implemented** (enums, models, exceptions; offline contract tests passing) |
+| Application settings in `src/triage/config/` | **Implemented** (validated `.env` loading, secret-safe `SecretStr`; offline tests passing) |
 | FastAPI backend in `src/triage/api/` | **Planned** |
 | SQLite schema/repositories/audit in `src/triage/storage/` | **Planned** |
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
@@ -108,7 +109,7 @@ clinical validation; no real-time data.
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
 | Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **In progress** (`tests/unit/test_import.py`; `tests/unit/test_contracts.py`; other test directories empty) |
+| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`; other test directories empty) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -367,10 +368,18 @@ Copy `.env.example` to `.env` and edit locally; never commit `.env`.
 | `DB_PATH` | SQLite path (default `./data/triage.sqlite3`) |
 | `API_KEY` | Optional API auth placeholder (unused initially) |
 | `ESCALATION_CONFIDENCE_THRESHOLD` | Review-escalation policy threshold (not calibrated) |
-| `LOG_LEVEL` | Logging level |
+| `LOG_LEVEL` | Logging level (`DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`) |
+| `TOP_K` | RAG retrieval top-K (default `4`; validated `1-20`) |
+| `MAX_UPLOAD_MB` | Audio upload size limit in MB (default `25`; `1-100`) |
+| `MAX_AUDIO_SECONDS` | Audio duration limit (default `120`; `1-600`) |
+| `API_BASE_URL` | Dashboard/API base URL (default `http://127.0.0.1:8000`) |
+| `ALLOW_LLM_EXPLANATION` | Opt-in LLM explanation flag (default `false`) |
 
-Additional settings proposed for implementation (`API_BASE_URL`, `TOP_K`,
-`MAX_UPLOAD_MB`, `MAX_AUDIO_SECONDS`, model device/compute type) are documented in
+All settings are implemented and validated in `src/triage/config/settings.py` with
+tests in `tests/unit/test_settings.py`. `LLM_API_KEY` and `API_KEY` use masked
+`SecretStr` values and are never required for offline tests; keep placeholders until
+the team chooses an LLM provider. Model device/compute-type settings remain future
+adapter work documented in
 [docs/19_DEPLOYMENT_GUIDE.md](docs/19_DEPLOYMENT_GUIDE.md).
 
 ## 20. Execution Commands
@@ -424,9 +433,10 @@ mypy
 python scripts/check_sensitive_files.py
 ```
 
-Current test suite contains `tests/unit/test_import.py` and
-`tests/unit/test_contracts.py` (contract tests only; settings, storage, API and
-integration tests are planned). Target tests and metrics:
+Current test suite contains `tests/unit/test_import.py`,
+`tests/unit/test_contracts.py` and `tests/unit/test_settings.py` (contract and
+settings unit tests only; storage, API, integration and evaluation tests are
+planned). Target tests and metrics:
 [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology
