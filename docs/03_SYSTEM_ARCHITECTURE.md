@@ -1,5 +1,13 @@
 # 03 - System Architecture
 
+**Status:** Target architecture for the full system, reviewed in M1-01 against the
+current repository baseline. This document describes intended structure and
+contracts; implementation status is recorded in section 1.1 and in
+[project-status.md](project-status.md).
+
+**Owner:** Member 1 (co-maintained with all module owners). Cross-module contracts
+remain subject to ratification in [INTERFACE_AGREEMENT.md](INTERFACE_AGREEMENT.md).
+
 ## 1. Architectural Goals
 
 - Separate probabilistic components (ASR, LLM extraction, LLM composition) from
@@ -12,44 +20,105 @@
 - Stay local-first and simple: one Python process for the API, one for the UI, SQLite
   and local FAISS files. No microservices.
 
+### 1.1 Current Implementation Baseline (2026-12-24)
+
+The diagrams in this document are the target full-system design. They are not
+evidence that the full system is implemented.
+
+| Component area | Current evidence | Status |
+|---|---|---|
+| Stage 1 prototype (`visual-mvp/`) | Self-contained Streamlit app, CSV fixtures and illustrative evaluation values | Implemented prototype; separate from the full system; evaluation values are not measured results |
+| Shared contracts (`src/triage/core/`) | Package placeholder only | Not implemented |
+| Configuration (`src/triage/config/`) | Package placeholder only | Not implemented |
+| Storage and audit (`src/triage/storage/`) | Package placeholder only | Not implemented |
+| FastAPI backend (`src/triage/api/`) | Package placeholder only | Not implemented |
+| ASR/NLP/LLM (`speech/`, `nlp/`, `llm/`) | Package placeholders only | Not implemented |
+| RAG/agent/safety (`rag/`, `agent/`, `safety/`) | Package placeholders only | Not implemented |
+| Routing/resources (`routing/`, `resources/`) | Package placeholders only | Not implemented |
+| Full dashboard (`app/`) | Safe placeholder entry point | Not implemented |
+| Synthetic full-system datasets (`data/scenarios/`, `graph/`, `protocols/`, `audio/`) | README placeholders only | Not implemented |
+| Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | Docstring/TODO placeholders; `validate_data.py` does not exist | Not implemented |
+| Tests (`tests/`) | `tests/unit/test_import.py` only | Minimal smoke test only |
+
+The repository uses the canonical `src/triage/` layout. The Stage 1
+`visual-mvp/` prototype remains intentionally self-contained and is not modified by
+the full-system backend work.
+
+### 1.2 Architecture Decisions Recorded in M1-01
+
+1. **API layer stays thin.** FastAPI routers validate transport input, call injected
+   `Orchestrator`/resource/repository protocols, and map domain errors to the error
+   envelope. Routes do not call ASR, embeddings, LLM providers, routing algorithms or
+   SQL directly.
+2. **Dependency injection at the app factory.** `create_app(...)` receives settings,
+   orchestrator, resource services, repositories and any required evaluation
+   configuration; tests inject fakes and a temporary SQLite database. No module-level
+   network or database singletons are used.
+3. **Shared contracts and protocols are separate from frameworks.** Pydantic models,
+   enums and domain exceptions live in `src/triage/core/`. Service protocols live in
+   `src/triage/core/protocols.py` and storage protocols in
+   `src/triage/storage/contracts.py` (placement per the ownership table in
+   `INTERFACE_AGREEMENT.md`, pending team ratification). Domain and algorithm code
+   imports no FastAPI, Streamlit, network or database modules.
+4. **Transport models are separate.** HTTP request/response models live in
+   `src/triage/api/schemas.py` and import domain models from `core/`; this resolves
+   the `api/schemas.py` vs `api/schemas/` documentation difference in favour of the
+   single module listed in the Member 1 guide.
+5. **Only the review workflow can approve or reject.** The state machine is enforced
+   in the backend service/storage transaction used exclusively by review endpoints.
+   Neither the agent nor any LLM can change case status to `approved` or `rejected`.
+6. **Persistence is deterministic and append-only.** Repositories use parameterized
+   SQL only; audit events are inserted through `AuditRepository.append` with a
+   per-case sequence number assigned atomically inside a transaction. No application
+   endpoint updates or deletes audit rows.
+7. **Fail closed and retain unknowns.** Missing fields stay `None`/`unknown`/`[]`;
+   tool, extraction, retrieval or LLM failures produce flags/error events and remain
+   in `pending_review` or `failed`, never `approved`.
+8. **The target flow for audio uploads follows the orchestrator contract.** The API
+   validates the multipart request and delegates pipeline execution to the injected
+   orchestrator; the agent design assigns the `transcribe_audio` tool to M2's ASR
+   adapter. A conflicting note in `09_ASR_IMPLEMENTATION.md` section 6 (API calling
+   ASR directly) is recorded as an open cross-member decision below.
+
 ## 2. Path Mapping
 
 The project brief names directories `backend/`, `ai/`, `algorithms/`, `services/`,
 `frontend/`. This repository already uses a single installable package under
 `src/triage/` plus `app/`. The canonical target layout is:
 
-| Brief path | Repository path (canonical) | Purpose |
-|---|---|---|
-| `backend/main.py`, `backend/api/` | `src/triage/api/` | FastAPI app factory and routers |
-| `backend/config.py` | `src/triage/config/` | Environment settings |
-| `backend/schemas/`, `backend/models/` | `src/triage/core/` | Pydantic domain and API contracts |
-| `backend/database/` | `src/triage/storage/` | SQLite schema, repositories, audit log |
-| `ai/asr/` | `src/triage/speech/` | faster-whisper adapter, audio preprocessing |
-| `ai/nlp/`, `ai/extraction/` | `src/triage/nlp/`, `src/triage/llm/` | normalization, regex baseline, LLM extraction |
-| `ai/rag/` | `src/triage/rag/` | chunking, embeddings, FAISS retrieval |
-| `ai/agent/`, `ai/tools/`, `ai/safety/` | `src/triage/agent/`, `src/triage/safety/` | orchestration, tool interfaces, guardrails |
-| `algorithms/astar.py`, `dijkstra.py`, `graph.py` | `src/triage/routing/` | A*, Dijkstra, graph model |
-| `services/ambulance_service.py`, `hospital_service.py` | `src/triage/resources/` | deterministic filtering and ranking |
-| `ai/evaluation/` | `src/triage/evaluation/` | metrics and runners |
-| `frontend/app.py`, `frontend/pages/` | `app/` (full) and `visual-mvp/` (Stage 1) | Streamlit operator dashboard |
-| `data/` | `data/` | synthetic scenarios, audio, graph, protocols |
-| `tests/` | `tests/` | unit, api, integration, e2e, evaluation tests |
+| Brief path | Repository path (canonical) | Owner | Purpose |
+|---|---|---|---|
+| `backend/main.py`, `backend/api/` | `src/triage/api/` | M1 | FastAPI app factory, dependencies, errors, transport schemas and routers |
+| `backend/config.py` | `src/triage/config/` | M1 | Validated environment settings |
+| `backend/schemas/`, `backend/models/` | `src/triage/core/` (domain) + `src/triage/api/schemas.py` (HTTP transport) | M1 (shared review) | Pydantic domain contracts, enums, exceptions, service protocols; transport request/response models |
+| `backend/database/` | `src/triage/storage/` | M1 | SQLite schema, connection/transaction helpers, repositories and append-only audit log |
+| `ai/asr/` | `src/triage/speech/` | M2 | faster-whisper adapter, audio preprocessing |
+| `ai/nlp/`, `ai/extraction/` | `src/triage/nlp/`, `src/triage/llm/` | M2 | Normalization, regex baseline, structured extraction and provider-neutral LLM client |
+| `ai/rag/` | `src/triage/rag/` | M3 | Chunking, embeddings, FAISS retrieval |
+| `ai/agent/`, `ai/tools/`, `ai/safety/` | `src/triage/agent/`, `src/triage/safety/` | M3 | Orchestration, allowlisted tools, safety rules and escalation helpers |
+| `algorithms/astar.py`, `dijkstra.py`, `graph.py` | `src/triage/routing/` | M4 | Graph model, admissible heuristic, A*, Dijkstra |
+| `services/ambulance_service.py`, `hospital_service.py` | `src/triage/resources/` | M4 | Deterministic filtering, ranking and exclusion reasons |
+| `ai/evaluation/` | `src/triage/evaluation/` | M4 lead + all | Metric functions, evaluation runner and report aggregation |
+| `frontend/app.py`, `frontend/pages/` | `app/` (full) and `visual-mvp/` (Stage 1) | M4 | Streamlit operator dashboard; Stage 1 prototype stays standalone |
+| `data/` | `data/` | M2/M3/M4 data slices; M1 validation/seeding | Synthetic scenarios, audio manifest, graph/resources, approved protocols |
+| `tests/` | `tests/` | All (own modules; M1 owns backend/storage/contract tests) | Unit, API, integration, e2e and evaluation tests |
+| Scripts | `scripts/` | M1 `seed_db.py`/`validate_data.py`; M2 `generate_scenarios.py`; M3 `build_index.py`; M4 `run_evaluation.py` | Deterministic data preparation and evaluation entry points |
 
 The Stage 1 `visual-mvp/` is intentionally self-contained and is not modified by the
 backend work; the full dashboard in `app/` talks to the FastAPI API.
 
 ## 3. Layer Architecture
 
-| # | Layer | Components | Responsibility |
-|---|---|---|---|
-| 1 | Presentation | Streamlit `app/`, pages, components | Operator input, review, visualization; no domain logic |
-| 2 | API | FastAPI routers, Pydantic transport schemas | HTTP contract, validation, error envelope, dependency injection |
-| 3 | AI processing | speech, nlp, llm | Audio preprocessing, ASR, normalization, extraction |
-| 4 | RAG and knowledge | rag, embeddings, FAISS, corpus | Chunking, embedding, top-K retrieval, source metadata |
-| 5 | Algorithm and resource optimization | routing, resources | Graph, A*, Dijkstra, filtering, ranking, ETA |
-| 6 | Agent orchestration | agent | Tool definitions, validated tool calls, bounded coordination |
-| 7 | Safety and human review | safety, review state machine | Deterministic checks, escalation, approval gate |
-| 8 | Database and audit storage | storage | SQLite repositories, audit events, human reviews |
+| # | Layer | Components | Primary owner | Responsibility |
+|---|---|---|---|---|
+| 1 | Presentation | Streamlit `app/`, pages, components | M4 | Operator input, review, visualization; no domain logic; calls API over HTTP only |
+| 2 | API | FastAPI routers, transport schemas, dependency providers, error handlers | M1 | HTTP contract, validation, error envelope, correlation IDs, dependency injection |
+| 3 | AI processing | `speech`, `nlp`, `llm` | M2 | Audio preprocessing, ASR, normalization, structured extraction |
+| 4 | RAG and knowledge | `rag`, embeddings, FAISS, protocol corpus | M3 | Chunking, embedding, top-K retrieval, source metadata |
+| 5 | Algorithm and resource optimization | `routing`, `resources` | M4 | Graph, A*, Dijkstra, filtering, ETA, exclusion reasons |
+| 6 | Agent orchestration | `agent` | M3 | Allowlisted tools, validated calls, deterministic control flow, draft composition |
+| 7 | Safety and human review | `safety` rules + review state machine | M3 (rules) / M1 (API, state transaction, audit) | Deterministic checks, escalation, approval gate enforced in backend |
+| 8 | Database and audit storage | `storage` + SQLite | M1 | Schema, repositories, ordered append-only audit events, human reviews |
 
 ## 4. High-Level Architecture
 
@@ -79,112 +148,135 @@ flowchart TB
     end
     subgraph S[Safety and Review]
         SAFE[safety: rules + escalation]
-        REVIEW[human review gate]
+        REVIEW[review gate: API endpoints + storage transaction]
     end
     subgraph D[Storage]
-        DB[(SQLite + audit log)]
+        STORE[storage: repositories + audit]
+        DB[(SQLite)]
         IDX[(FAISS index files)]
     end
 
     UI -->|HTTP JSON| API
-    API --> AGENT
+    API -->|process / recompute| AGENT
+    API -->|case, review, audit access| STORE
+    API -->|approve/reject only from pending_review| REVIEW
     AGENT --> ASR
     AGENT --> NLP
     AGENT --> RAG
     AGENT --> ROUTE
     AGENT --> RES
+    AGENT --> SAFE
+    AGENT -->|persist recommendation + audit events| STORE
+    SAFE -.->|flags + escalation; never approval| REVIEW
+    REVIEW -->|append-only audit + review rows| STORE
     NLP --> LLM
     RAG --> IDX
     RAG --> CORP
-    AGENT --> SAFE
-    SAFE --> REVIEW
-    REVIEW --> DB
-    API --> DB
-    ASR --> DB
-    ROUTE --> DB
+    STORE --> DB
 ```
 
 ## 5. Detailed Component Architecture
 
 ```mermaid
 flowchart LR
-    subgraph api[src/triage/api]
-        APPF[app factory]
+    subgraph api[src/triage/api - M1]
+        APPF[create_app + deps]
         ER[emergency router]
-        RR[resource router]
-        RRV[review router]
+        RR[resources router]
+        RRV[reviews router]
         AR[audit router]
         EVR[evaluation router]
     end
-    subgraph core[src/triage/core]
-        MODELS[Pydantic models/enums]
+    subgraph core[src/triage/core - M1 shared]
+        MODELS[enums + Pydantic models]
         EXC[domain exceptions]
+        PROTO[service protocols]
     end
-    subgraph speech[src/triage/speech]
+    subgraph storage[src/triage/storage - M1]
+        STORE[repositories + review transaction]
+        AUDIT["AuditRepository: append / list"]
+        DBL[db helpers + schema.sql]
+        DB[(SQLite)]
+    end
+    subgraph speech[src/triage/speech - M2]
         PRE[audio preprocess]
-        WSP[FasterWhisperAdapter]
+        WSP[ASR adapter]
     end
-    subgraph nlp[src/triage/nlp]
+    subgraph nlp[src/triage/nlp - M2]
         NORM[Bangla normalize]
-        REGEX[regex baseline extractor]
+        REGEX[regex extractor]
         EXTS[structured extractor]
     end
-    subgraph llm[src/triage/llm]
+    subgraph llm[src/triage/llm - M2]
         CLIENT[LLMClient protocol]
         PROVIDER[provider adapter]
-        PROMPTS[prompt templates]
     end
-    subgraph rag[src/triage/rag]
+    subgraph rag[src/triage/rag - M3]
         CHUNK[chunker]
-        EMB[Embedder]
-        STORE[FAISSStore]
-        RETR[Retriever]
+        EMB[embedder]
+        STORE_IDX[FAISS store]
+        RETR[retriever]
     end
-    subgraph routing[src/triage/routing]
-        GRAPH[Graph adjacency list]
-        ASTAR[astar]
-        DIJK[dijkstra]
-        HEUR[heuristic]
-    end
-    subgraph resources[src/triage/resources]
+    subgraph routing[src/triage/routing + resources - M4]
+        GRAPH[graph model]
+        ASTAR[A*]
+        DIJK[Dijkstra]
         AMB[ambulance service]
         HOSP[hospital service]
     end
-    subgraph agent[src/triage/agent]
-        ORCH[Orchestrator]
-        TOOLS[allowlisted tools]
+    subgraph agent[src/triage/agent - M3]
+        ORCH[orchestrator + tool registry]
     end
-    subgraph safety[src/triage/safety]
-        RULES[rule engine]
-        ESC[escalation policy]
+    subgraph safety[src/triage/safety - M3]
+        RULES[rule engine + escalation]
     end
-    subgraph storage[src/triage/storage]
-        REPO[repositories]
-        AUDIT[audit log]
-        SCHEMA[schema/migrations]
-    end
-    subgraph eval[src/triage/evaluation]
-        METRICS[metric functions]
-        RUNNER[evaluation runner]
+    subgraph eval[evaluation]
+        RUNNER[runner M4]
+        METRICS[metric functions M2/M3/M4]
     end
 
     APPF --> ER & RR & RRV & AR & EVR
     ER --> ORCH
-    ORCH --> TOOLS
-    TOOLS --> WSP & EXTS & RETR & ASTAR & DIJK & AMB & HOSP
+    ER --> STORE
+    RR --> STORE
+    RRV --> STORE
+    AR --> AUDIT
+    EVR --> RUNNER
+    ORCH --> WSP & EXTS & RETR & AMB & HOSP & RULES
+    ORCH --> STORE
+    ORCH --> AUDIT
     WSP --> PRE
     EXTS --> NORM & REGEX & CLIENT
     CLIENT --> PROVIDER
-    RETR --> EMB & STORE
-    STORE --> CHUNK
+    RETR --> EMB & STORE_IDX
+    STORE_IDX --> CHUNK
     AMB --> ASTAR
     HOSP --> ASTAR
-    ORCH --> RULES
-    RULES --> ESC
-    ORCH --> REPO
-    REPO --> AUDIT & SCHEMA
-    EVR --> RUNNER --> METRICS
-    APPF --> core
+    ASTAR --> GRAPH
+    DIJK --> GRAPH
+    STORE --> DBL
+    AUDIT --> DBL
+    DBL --> DB
+    RUNNER --> METRICS
+    APPF --> MODELS & EXC & PROTO
+```
+
+```text
+Component ownership by team member:
+
+- M1 owns api/, storage/, config/, core/ (shared), seed/validation scripts and their
+  tests. API routers depend only on injected protocols (orchestrator, repositories,
+  resource services) and never construct concrete AI adapters.
+- M2 owns speech/, nlp/, llm/ and their evaluation metric functions.
+- M3 owns rag/, agent/, safety/ and their evaluation metric functions.
+- M4 owns routing/, resources/, app/ dashboard, the evaluation runner and graph /
+  resource fixtures.
+- Review routes use the storage review transaction to validate `pending_review`,
+  persist the review, update case/recommendation state and append audit events;
+  they do not call the orchestrator or any model. The orchestrator cannot write
+  `approved` or `rejected`.
+- Tests replace every external dependency with fakes from `tests/fakes.py` and use a
+  temporary SQLite database; no network call is needed for the default test suite.
 ```
 
 ## 6. Data Flow Diagram (Level 1)
@@ -192,9 +284,9 @@ flowchart LR
 ```mermaid
 flowchart LR
     OP([Operator]) -->|text or audio| P1[1.0 Intake and validate]
-    P1 -->|case_id| D1[(D1 Cases)]
-    P1 -->|audio| P2[2.0 ASR]
-    P2 -->|transcript| P3[3.0 Normalize and extract]
+    P1 -->|case record| D1[(D1 Cases)]
+    P1 -->|audio reference| P2[2.0 ASR]
+    P2 -->|transcript + metadata| P3[3.0 Normalize and extract]
     P1 -->|text| P3
     P3 -->|fields| D2[(D2 Patient info)]
     P3 -->|fields| P4[4.0 Retrieve protocols]
@@ -205,55 +297,78 @@ flowchart LR
     D4[(D4 Ambulances)] --> P6
     D5[(D5 Hospitals)] --> P6
     D6[(D6 Road graph)] --> P6
-    P6 -->|routes + candidates| P5
+    P6 -->|routes + candidates + exclusions| P5
     P5 -->|draft| P7[7.0 Safety validation]
-    P7 -->|flags| P8[8.0 Human review]
+    P7 -->|flags + requires_review| P8[8.0 Human review]
+    P5 -->|recommendation + audit events| D7[(D7 Recommendations, reviews + audit log)]
     OP -->|approve or reject| P8
-    P8 --> D7[(D7 Audit log and reviews)]
+    P8 -->|decision + audit events| D7
+    P8 -->|status update| D1
     P8 -->|result| OP
 ```
+
+Notes:
+
+- Process 1 creates the case in `received`; the orchestrator (process 5) runs the
+  pipeline and drives the case toward `pending_review` or `failed`.
+- The human review process (8) is the only path that changes a case to `approved` or
+  `rejected`; it writes the review, status and audit events in one transaction.
+- D7 groups the recommendation/review/audit tables; detailed columns and constraints
+  are owned by `07_DATABASE_DESIGN.md`. D3 and D6 represent local files/graph data
+  loaded through the respective module interfaces, not direct API access.
 
 ## 7. Emergency Processing Sequence
 
 ```mermaid
 sequenceDiagram
     actor Op as Operator
-    participant UI as Streamlit
-    participant API as FastAPI
+    participant UI as Streamlit UI
+    participant API as FastAPI routes
+    participant Repo as Repositories and Audit
     participant Orch as Agent Orchestrator
-    participant ASR as ASR Adapter
+    participant ASR as ASR adapter
     participant NLP as Extractor
     participant RAG as Retriever
-    participant Res as Resources/Routing
-    participant Safe as Safety
+    participant Res as Routing and Resources
+    participant Safe as Safety Validator
     participant DB as SQLite
 
-    Op->>UI: Submit text/audio
+    Op->>UI: Submit text or audio
     UI->>API: POST /api/emergency/text (or /audio)
-    API->>DB: create case (received)
+    API->>Repo: create case (status=received)
+    Repo->>DB: INSERT emergency_cases
     API->>Orch: process(case)
     alt audio
-        Orch->>ASR: transcribe(audio)
-        ASR-->>Orch: transcript
+        Orch->>ASR: transcribe validated audio
+        ASR-->>Orch: TranscriptResult
     end
-    Orch->>NLP: extract(text)
-    NLP-->>Orch: fields + missing_fields
-    Orch->>RAG: retrieve(query, k)
-    RAG-->>Orch: chunks + sources
+    Orch->>NLP: extract(text or transcript)
+    NLP-->>Orch: PatientFields + missing_fields
+    Orch->>RAG: retrieve(query, top_k)
+    RAG-->>Orch: RetrievedChunk[]
     Orch->>Res: filter ambulances + route (A*, Dijkstra)
-    Res-->>Orch: ambulance, route, exclusions
+    Res-->>Orch: AmbulanceRecommendation + excluded
     Orch->>Res: filter + rank hospitals
-    Res-->>Orch: hospital ranking + exclusions
-    Orch->>Safe: validate(draft)
-    Safe-->>Orch: flags + require_review
-    Orch->>DB: save recommendation + audit events
-    Orch-->>API: pending_review draft
-    API-->>UI: case summary
-    Op->>UI: Approve / Reject
-    UI->>API: POST /api/reviews/{id}/approve or /reject
-    API->>DB: update review state + audit event
-    API-->>UI: updated state
+    Res-->>Orch: HospitalRecommendation + excluded
+    Orch->>Safe: validate(draft, retrieved_ids, tool_resource_ids)
+    Safe-->>Orch: SafetyResult (flags, requires_review)
+    Orch->>Repo: persist fields/transcript/recommendation + audit events
+    Repo->>DB: transaction
+    Orch-->>API: OrchestrationResult (status=pending_review or failed)
+    API-->>UI: 201 case summary (requires_human_review=true)
+    Op->>UI: Approve or Reject
+    UI->>API: POST /api/reviews/{case_id}/approve or /reject
+    API->>Repo: review transition transaction
+    Repo->>DB: verify pending_review, insert review, update status, append audit
+    Repo-->>API: ReviewDecision + updated status
+    API-->>UI: 200 updated case + review record
 ```
+
+The target sequence follows the orchestration order in
+[INTERFACE_AGREEMENT.md](INTERFACE_AGREEMENT.md#6-orchestration-order-contract):
+the orchestrator emits the pipeline audit events and always returns
+`pending_review` or `failed`; review endpoints never call the orchestrator or an LLM.
+Audio upload ownership is recorded as open decision OD-01 in section 12.
 
 ## 8. Agent Tool Orchestration
 
@@ -288,28 +403,211 @@ Rules shown in the diagram are the target design:
 - Route costs, availability and eligibility come only from deterministic code.
 - Invalid tool calls are rejected and logged.
 
+Member 1 integration boundary for tools:
+
+- Tool implementations belong to their module owners (M2, M3, M4); repositories and
+  audit persistence belong to M1. The orchestrator receives dependencies through its
+  constructor and never imports concrete FastAPI, Streamlit or SQLite code.
+- The default deterministic orchestration path records audit events through the
+  injected `AuditRepository`; it does not rely on the LLM to call an audit tool. If
+  `record_audit` is exposed as an allowlisted tool per
+  [13_AI_AGENT_DESIGN.md](13_AI_AGENT_DESIGN.md), it accepts only a validated
+  `AuditEvent` and calls `AuditRepository.append`, preserving the same append-only
+  ordering rules.
+- Required hospital facilities and other safety rules come from deterministic
+  configuration/code, never from LLM text.
+
 ## 9. Database ERD (Target)
 
 ```mermaid
 erDiagram
-    EMERGENCY_CASES ||--|| PATIENT_INFORMATION : has
+    EMERGENCY_CASES ||--o| PATIENT_INFORMATION : has
     EMERGENCY_CASES ||--o{ ROUTES : has
     EMERGENCY_CASES ||--o{ RECOMMENDATIONS : produces
     EMERGENCY_CASES ||--o{ AUDIT_LOGS : records
     EMERGENCY_CASES ||--o{ HUMAN_REVIEWS : reviewed_by
-    AMBULANCES ||--o{ ROUTES : assigned_to
-    HOSPITALS ||--o{ HOSPITAL_FACILITIES : offers
-    HOSPITALS ||--o{ RECOMMENDATIONS : candidate_in
-    RECOMMENDATIONS ||--o{ RECOMMENDATION_HOSPITALS : ranks
-    HOSPITALS ||--o{ RECOMMENDATION_HOSPITALS : referenced
     ROAD_NODES ||--o{ ROAD_EDGES : source
     ROAD_NODES ||--o{ ROAD_EDGES : target
-    PROTOCOL_DOCUMENTS ||--o{ PROTOCOL_CHUNKS : chunked_into
-    PROTOCOL_CHUNKS ||--o{ RECOMMENDATION_SOURCES : cited_in
+    ROAD_NODES ||--o{ PATIENT_INFORMATION : location_node
+    ROAD_NODES ||--o{ AMBULANCES : base_node
+    ROAD_NODES ||--o| HOSPITALS : located_at
+    ROAD_NODES ||--o{ ROUTES : origin
+    ROAD_NODES ||--o{ ROUTES : destination
+    AMBULANCES ||--o{ ROUTES : assigned_to
+    AMBULANCES ||--o{ RECOMMENDATIONS : selected_ambulance
+    HOSPITALS ||--o{ HOSPITAL_FACILITIES : offers
+    HOSPITALS ||--o{ RECOMMENDATION_HOSPITALS : candidate
+    HOSPITALS ||--o{ RECOMMENDATIONS : selected_hospital
+    RECOMMENDATIONS ||--o{ RECOMMENDATION_HOSPITALS : ranks
     RECOMMENDATIONS ||--o{ RECOMMENDATION_SOURCES : cites
+    PROTOCOL_DOCUMENTS ||--o{ PROTOCOL_CHUNKS : contains
+    PROTOCOL_CHUNKS ||--o{ RECOMMENDATION_SOURCES : cited_in
+
+    EMERGENCY_CASES {
+        TEXT case_id PK
+        TEXT input_type
+        TEXT status
+        TEXT raw_text
+        TEXT audio_ref
+        TEXT transcript
+        TEXT transcript_edited
+        TEXT asr_metadata_json
+        TEXT created_at
+        TEXT updated_at
+    }
+    PATIENT_INFORMATION {
+        TEXT case_id PK,FK
+        TEXT location_text
+        TEXT location_node_id FK
+        TEXT symptoms_json
+        INTEGER age_years
+        TEXT consciousness
+        TEXT breathing
+        TEXT missing_fields_json
+        TEXT extraction_method
+        REAL confidence
+        TEXT updated_at
+    }
+    AMBULANCES {
+        TEXT ambulance_id PK
+        TEXT call_sign
+        TEXT status
+        TEXT node_id FK
+        TEXT vehicle_type
+        INTEGER crew_count
+        REAL speed_kmph
+        TEXT equipment_json
+        INTEGER fuel_pct
+    }
+    HOSPITALS {
+        TEXT hospital_id PK
+        TEXT name
+        TEXT node_id FK
+        INTEGER ed_active
+        INTEGER capacity
+        INTEGER ed_beds_free
+        TEXT status
+        REAL latitude
+        REAL longitude
+        TEXT notes
+    }
+    HOSPITAL_FACILITIES {
+        TEXT hospital_id PK,FK
+        TEXT facility_name PK
+        INTEGER available
+    }
+    ROAD_NODES {
+        TEXT node_id PK
+        TEXT name
+        TEXT area
+        REAL latitude
+        REAL longitude
+    }
+    ROAD_EDGES {
+        INTEGER edge_id PK
+        TEXT source_node_id FK
+        TEXT target_node_id FK
+        REAL distance_km
+        REAL travel_time_min
+        INTEGER bidirectional
+        TEXT street_name
+    }
+    ROUTES {
+        TEXT route_id PK
+        TEXT case_id FK
+        TEXT algorithm
+        TEXT origin_node_id FK
+        TEXT destination_node_id FK
+        TEXT path_nodes_json
+        REAL cost_min
+        REAL distance_km
+        INTEGER explored_nodes
+        REAL runtime_ms
+        TEXT ambulance_id FK
+        INTEGER found
+    }
+    RECOMMENDATIONS {
+        TEXT recommendation_id PK
+        TEXT case_id FK
+        TEXT status
+        TEXT summary
+        TEXT selected_ambulance_id FK
+        TEXT selected_hospital_id FK
+        TEXT reasons_json
+        TEXT flags_json
+        TEXT model_info_json
+        TEXT created_at
+        TEXT updated_at
+    }
+    RECOMMENDATION_HOSPITALS {
+        TEXT recommendation_id PK,FK
+        TEXT hospital_id PK,FK
+        INTEGER rank
+        REAL estimated_cost_min
+        INTEGER eligible
+        TEXT reason
+    }
+    PROTOCOL_DOCUMENTS {
+        TEXT doc_id PK
+        TEXT title
+        TEXT source_name
+        TEXT source_url
+        TEXT approval_status
+        TEXT checksum
+        TEXT added_at
+        TEXT notes
+    }
+    PROTOCOL_CHUNKS {
+        TEXT chunk_id PK
+        TEXT doc_id FK
+        INTEGER chunk_index
+        TEXT text
+        INTEGER token_count
+        TEXT metadata_json
+    }
+    RECOMMENDATION_SOURCES {
+        TEXT recommendation_id PK,FK
+        TEXT chunk_id PK,FK
+        REAL similarity_score
+        INTEGER rank
+        TEXT cited_text
+    }
+    AUDIT_LOGS {
+        TEXT audit_id PK
+        TEXT case_id FK
+        INTEGER seq
+        TEXT event_type
+        TEXT actor
+        TEXT payload_json
+        TEXT correlation_id
+        TEXT created_at
+    }
+    HUMAN_REVIEWS {
+        TEXT review_id PK
+        TEXT case_id FK
+        TEXT decision
+        TEXT reviewer
+        TEXT notes
+        TEXT decided_at
+    }
 ```
 
-Detailed columns and constraints are in [07_DATABASE_DESIGN.md](07_DATABASE_DESIGN.md).
+This ERD is consistent with the target table specifications in
+[07_DATABASE_DESIGN.md](07_DATABASE_DESIGN.md); the detailed document remains
+authoritative for column constraints, indexes and the final DDL in M1-04. Notes:
+
+- `AUDIT_LOGS.case_id` is nullable for system events; per-case ordering is enforced
+  by `UNIQUE (case_id, seq)` with the next sequence assigned atomically in the
+  repository transaction.
+- `HUMAN_REVIEWS` is written only through the review state-transition transaction;
+  at most one decision per case is the target rule (transactional guard plus a
+  database uniqueness decision in M1-04, see open decision OD-05).
+- Selected ambulance/hospital columns in `RECOMMENDATIONS` are nullable until a
+  recommendation selects an eligible resource; exclusions and reasons are stored in
+  the recommendation JSON and `RECOMMENDATION_HOSPITALS` rows.
+- The `age_years` constraint mismatch between `INTERFACE_AGREEMENT.md` and
+  `07_DATABASE_DESIGN.md` is recorded as open decision OD-03 and must be resolved
+  before M1-04 DDL is frozen.
 
 ## 10. Team Module Integration
 
@@ -349,6 +647,22 @@ Shared contract files (`src/triage/core/`, `src/triage/config/`) require two rev
 Each member owns their module directories and tests. Cross-module calls go through
 the interfaces in [INTERFACE_AGREEMENT.md](INTERFACE_AGREEMENT.md).
 
+Integration boundary rules for Member 1:
+
+- `src/triage/api/main.py` composes the app with injected dependencies; it does not
+  import concrete model providers, ASR engines, embedding/FAISS code, routing
+  implementations or the Streamlit app.
+- `src/triage/api/routes/*` depend on service/repository protocols and validate
+  transport schemas. They do not contain extraction, retrieval, routing, safety or
+  SQL logic.
+- `src/triage/storage/` owns SQLite access and exposes repository protocols in
+  `storage/contracts.py`; `core/` and `config/` have no I/O.
+- Member 1 owns validation, seeding, contract/storage/API tests and the error
+  envelope; module owners supply fakes and their own module tests, then integrate
+  concrete adapters behind the same interfaces.
+- The database stores validated/serialized contract data; repositories never accept
+  arbitrary dictionaries from HTTP requests.
+
 ## 11. Failure Boundaries
 
 | Boundary | Failure | Required system behaviour |
@@ -361,4 +675,29 @@ the interfaces in [INTERFACE_AGREEMENT.md](INTERFACE_AGREEMENT.md).
 | Resources | None eligible | Recommend none; show exclusion reasons; escalate |
 | Agent | Invalid tool call | Reject tool call; log; escalate |
 | Safety | Any rule fails | Block auto-completion; require review |
+| Review | Invalid transition / duplicate decision | Return typed 409 conflict; leave status unchanged; no second review row |
+| Audit | Append/persistence failure | Fail closed; do not report success or state change as committed |
+| API | Unexpected exception | Safe 500 `internal_error` envelope with correlation ID; no stack traces, keys, prompts or SQL |
+| Unknown fields | Missing or uncertain value | Preserve `None`/`unknown`/`[]`; list in `missing_fields`; require review |
 | UI/API | API unavailable | Show error state; never show mock values as measured |
+
+## 12. Open Decisions and Cross-Member Confirmations
+
+These items were identified during the M1-01 audit. They are recorded here and in
+[`TEAM_MEMBER_1_INITIAL_ASSESSMENT.md`](TEAM_MEMBER_1_INITIAL_ASSESSMENT.md); they
+are not silently resolved or used to alter another owner's contract without review.
+
+| ID | Open item | Affected owners | Needed before |
+|---|---|---|---|
+| OD-01 | Audio upload ownership: `09_ASR_IMPLEMENTATION.md` section 6 describes the API calling injected `ASRService`, while `INTERFACE_AGREEMENT.md`, `13_AI_AGENT_DESIGN.md` and `18_INTEGRATION_GUIDE.md` put transcription inside `Orchestrator.process` via the `transcribe_audio` tool. Also decide audio failure semantics (503 with failed case + `case_id` vs 503 without a case). | M1, M2, M3 | M1-08 tests and implementation |
+| OD-02 | Contract signature/naming drift: `CaseRepository.save_fields` parameters, `AmbulanceRecommendation` fields, `ReviewDecisionModel` vs `ReviewDecision`, `AmbulanceService.recommend` optional arguments. Ratify one canonical form in `INTERFACE_AGREEMENT.md` and `18_INTEGRATION_GUIDE.md`. | All | Freezing M1-02 models/protocols |
+| OD-03 | Age constraint mismatch: contract allows `age_years=0`, SQL sketch requires `> 0`. Decide whether age 0 is valid and align contract, CHECK, and tests. | M1, M2 | M1-04 schema and M1-02 contract tests |
+| OD-04 | Full settings surface and `.env.example`: agree names/defaults for `top_k`, `max_upload_mb`, `max_audio_seconds`, `api_base_url`, `allow_llm_explanation`, index/protocol paths and timeout values. | M1, M2, M3, M4 | M1-03 implementation |
+| OD-05 | One review per case: decide whether to enforce at DB level (`UNIQUE(case_id)` on `human_reviews`) in addition to transactional state checks. | M1 | M1-04 DDL and M1-05 repository tests |
+| OD-06 | Evaluation summary artifact path and JSON schema consumed by `GET /api/evaluation/summary`; repository must not expose raw filesystem paths. | M1, M4 | M1-10 endpoint |
+| OD-07 | Full-system fixture formats and delivery schedule for scenario JSONL, resource/graph CSVs and protocol provenance; confirm `validate_data.py` rules and `seed_db.py` inputs. | All | M1-04/M1-06 |
+| OD-08 | Supported local Python environment (project declares `>=3.10,<3.13`; current workspace `.venv` is an unusable 3.14.5 environment) and full dependency installation for running tests. | All | M1-02 verification |
+| OD-09 | `schema_version` table primary key/uniqueness and migration/versioning convention in `schema.sql`. | M1 | M1-04 DDL |
+
+No full-system implementation or benchmark result is claimed by this document until
+the corresponding subtask is implemented and verified.
