@@ -45,6 +45,10 @@ proposal, and what is out of scope.
 - [Glossary](GLOSSARY.md) - terminology used across modules.
 - [Project Status](project-status.md) - what actually exists in code.
 - [Team Guide](TEAM_GUIDE.md) - earlier role labels and milestones.
+- [Member 1 Initial Assessment](TEAM_MEMBER_1_INITIAL_ASSESSMENT.md)
+- [Member 1 Phase Mapping and Subtask Roadmap](TEAM_MEMBER_1_PHASE_MAPPING.md)
+- [Member 1 Viva and Release Notes](TEAM_MEMBER_1_VIVA_AND_RELEASE.md)
+- [Member 1 Final Release Checklist](TEAM_MEMBER_1_RELEASE_CHECKLIST.md)
 - [Repository README](../README.md) - entry point for the whole project.
 
 ## Repository Reality vs. Target Architecture
