@@ -12,8 +12,9 @@ tests), `tests/unit/test_storage.py` (schema constraints, DB helpers, transactio
 rollback and seed script, 11 tests), `tests/unit/test_audit.py` (ordered append-only
 audit storage and concurrent appends, 9 tests) and `tests/unit/test_repository.py`
 (case/resource/route/recommendation/protocol repositories, review transaction and
-concurrent decisions, 14 tests); API, integration and evaluation tests remain
-planned.
+concurrent decisions, 14 tests) and `tests/unit/test_validate_data.py` (graph,
+resource, scenario/gold, split leakage, protocol provenance and PII validation, 9
+tests); API, integration and evaluation tests remain planned.
 
 ## 2. Testing Pyramid
 

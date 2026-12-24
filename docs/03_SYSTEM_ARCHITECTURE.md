@@ -37,8 +37,8 @@ evidence that the full system is implemented.
 | Routing/resources (`routing/`, `resources/`) | Package placeholders only | Not implemented |
 | Full dashboard (`app/`) | Safe placeholder entry point | Not implemented |
 | Synthetic full-system datasets (`data/scenarios/`, `graph/`, `protocols/`, `audio/`) | README placeholders only | Not implemented |
-| Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | `seed_db.py` implemented and tested; other scripts TODO; `validate_data.py` does not exist | Partially implemented (seed/init only) |
-| Tests (`tests/`) | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py` | Unit tests for contracts/settings/storage schema/helpers/seed/repositories/audit; API/integration tests not implemented |
+| Scripts (`seed_db.py`, `generate_scenarios.py`, `build_index.py`, `run_evaluation.py`) | `seed_db.py` and `validate_data.py` implemented and tested; other scripts TODO | Partially implemented (schema/seed/validation) |
+| Tests (`tests/`) | `tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py`, `test_validate_data.py` | Unit tests for contracts/settings/storage schemas/seed/repositories/audit/validation; API/integration tests not implemented |
 
 The repository uses the canonical `src/triage/` layout. The Stage 1
 `visual-mvp/` prototype remains intentionally self-contained and is not modified by

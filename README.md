@@ -103,13 +103,14 @@ clinical validation; no real-time data.
 | Shared Pydantic contracts in `src/triage/core/` | **Implemented** (enums, models, exceptions; offline contract tests passing) |
 | Application settings in `src/triage/config/` | **Implemented** (validated `.env` loading, secret-safe `SecretStr`; offline tests passing) |
 | SQLite storage (`src/triage/storage/`, `scripts/seed_db.py`) | **Implemented** (`schema.sql`, `db.py`, repositories, ordered audit log, transactional/idempotent `seed_db.py`; offline tests passing) |
+| Synthetic dataset validation (`scripts/validate_data.py`) | **Implemented** (graph/connectivity, resources, scenarios/gold, split leakage, provenance and PII checks; completed and tested M1-06) |
 | FastAPI backend in `src/triage/api/` | **Planned** |
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
 | RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
 | Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py`; other test directories empty) |
+| Tests | **In progress** (`tests/unit/test_import.py`, `test_contracts.py`, `test_settings.py`, `test_storage.py`, `test_audit.py`, `test_repository.py`, `test_validate_data.py`; other test directories empty) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -231,8 +232,9 @@ incomplete categories; 30-50 synthetic audio clips (clean/noisy) with manifest a
 gold transcripts; 5-10 simulated ambulances; 3-5 simulated hospitals with facility
 rows; synthetic road graph (~30-60 nodes, 50-120 edges); 5-10 approved
 synthetic/educational protocol documents with provenance. Splits are by template
-family (dev/held-out) with frozen hashes and label review. Details:
-[docs/08_DATASET_DESIGN.md](docs/08_DATASET_DESIGN.md).
+family (dev/held-out) with frozen hashes and label review.
+`scripts/validate_data.py` is implemented and validates these formats before
+seeding/evaluation; see [docs/08_DATASET_DESIGN.md](docs/08_DATASET_DESIGN.md).
 
 ## 12. Database Design
 
@@ -406,7 +408,7 @@ subtasks and full fixtures):**
 
 ```powershell
 python scripts/seed_db.py --init-only
-python scripts/validate_data.py
+python scripts/validate_data.py --data-dir data
 python scripts/seed_db.py --data-dir data
 python scripts/build_index.py --corpus data/protocols --out data/index
 $env:PYTHONPATH = "src"
@@ -442,9 +444,9 @@ python scripts/check_sensitive_files.py
 
 Current test suite contains `tests/unit/test_import.py`,
 `tests/unit/test_contracts.py`, `tests/unit/test_settings.py`,
-`tests/unit/test_storage.py`, `tests/unit/test_audit.py` and
-`tests/unit/test_repository.py` (unit tests only; API, integration and evaluation
-tests are planned). Target tests and metrics:
+`tests/unit/test_storage.py`, `tests/unit/test_audit.py`,
+`tests/unit/test_repository.py` and `tests/unit/test_validate_data.py` (unit tests
+only; API, integration and evaluation tests are planned). Target tests and metrics:
 [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology

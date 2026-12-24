@@ -9,10 +9,11 @@ Streamlit Community Cloud (see README); that deployment is a visual demo only an
 does not run the full AI backend.
 
 Current repository state: only the `visual-mvp/` Streamlit app has a runnable full
-entry point. Contracts, settings, SQLite schema/helpers/repositories/audit and
-`scripts/seed_db.py` are implemented and unit-tested; `scripts/seed_db.py --init-only`
-initializes a schema. The full FastAPI app, index builder and evaluation runner remain
-planned/placeholders, and full-system fixtures are not yet present.
+entry point. Contracts, settings, SQLite schema/helpers/repositories/audit and the
+`validate_data.py`/`seed_db.py` scripts are implemented and unit-tested;
+`scripts/seed_db.py --init-only` initializes a schema. The full FastAPI app, index
+builder and evaluation runner remain planned/placeholders, and full-system fixtures
+are not yet present (running `validate_data.py` now reports missing fixtures).
 
 ## 2. Requirements
 
@@ -117,8 +118,8 @@ Once implemented, expected local commands:
 ```powershell
 # 1. Prepare synthetic data and database (schema-only works before fixtures exist)
 python scripts/seed_db.py --init-only
+python scripts/validate_data.py --data-dir data
 python scripts/seed_db.py --data-dir data
-python scripts/validate_data.py          # planned (M1-06)
 
 # 2. Build retrieval index (requires model download)
 python scripts/build_index.py --corpus data/protocols --out data/index
