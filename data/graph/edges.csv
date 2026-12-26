@@ -1,0 +1,69 @@
+source_node_id,target_node_id,distance_km,travel_time_min,bidirectional,street_name
+mirpur_12,pallabi,0.58,1.24,1,Synthetic Pallabi Main Road
+pallabi,mirpur_11,0.86,1.91,1,Synthetic Begum Rokeya Ave North
+mirpur_11,mirpur_10,1.58,3.65,1,Synthetic Mirpur 11-10 Avenue
+mirpur_11,mirpur_6,1.16,2.90,1,Synthetic Section 6 Link
+mirpur_6,mirpur_10,1.01,2.52,1,Synthetic Section 6-10 Road
+mirpur_6,mirpur_2,1.13,2.71,1,Synthetic Stadium Approach Road
+mirpur_2,mirpur_10,1.00,2.50,1,Synthetic Mirpur 2-10 Link
+mirpur_2,mirpur_1,1.47,3.53,1,Synthetic Zoo Road Connector
+mirpur_1,mirpur_10,2.53,5.84,1,Synthetic Mirpur 1-10 Crossway
+mirpur_10,mirpur_14,2.47,5.29,1,Synthetic Mirpur 14 Road
+mirpur_11,mirpur_14,3.42,7.60,1,Synthetic Cantonment Edge Road
+mirpur_10,kazipara,1.33,3.07,1,Synthetic Rokeya Sarani North
+kazipara,mirpur_14,1.76,4.22,1,Synthetic Ibrahimpur Link
+kazipara,shewrapara,0.87,2.09,1,Synthetic Rokeya Sarani Mid
+shewrapara,agargaon,1.70,3.64,1,Synthetic Rokeya Sarani South
+mirpur_14,banani,2.75,5.16,1,Synthetic Matikata Flyover Link
+mirpur_14,agargaon,3.09,6.39,1,Synthetic Kachukhet Link Road
+mirpur_1,technical_more,1.85,4.11,1,Synthetic Darussalam Road
+technical_more,gabtoli,1.18,2.36,1,Synthetic Gabtoli Highway
+west_access_clinic,gabtoli,1.06,2.65,0,Synthetic West Access Outbound Slip (One-Way)
+technical_more,kallyanpur,1.15,2.65,1,Synthetic Mirpur Road North
+mirpur_1,kallyanpur,2.37,5.69,1,Synthetic Paikpara Link
+kallyanpur,shyamoli,0.87,2.09,1,Synthetic Mirpur Road Shyamoli
+shyamoli,agargaon,1.75,3.89,1,Synthetic Sher-e-Bangla Road
+shyamoli,mohammadpur,1.50,3.75,1,Synthetic Ring Road West
+shyamoli,asad_gate,2.04,4.71,1,Synthetic Mirpur Road Central
+kallyanpur,mohammadpur,2.07,4.97,1,Synthetic Adabor Connector
+gabtoli,mohammadpur,3.42,6.84,1,Synthetic Beribadh Link
+mohammadpur,asad_gate,1.66,4.15,1,Synthetic Asad Avenue
+mohammadpur,dhanmondi_27,2.33,5.83,1,Synthetic Satmasjid North
+asad_gate,dhanmondi_27,0.59,1.42,1,Synthetic Mirpur Road South
+asad_gate,agargaon,2.67,5.52,1,Synthetic Sangsad Avenue West
+asad_gate,farmgate,2.34,5.20,1,Synthetic Manik Mia Avenue
+dhanmondi_27,dhanmondi_32,0.82,2.05,1,Synthetic Mirpur Road 27-32
+dhanmondi_27,panthapath,1.63,4.25,1,Synthetic Green Road North
+dhanmondi_32,kalabagan,0.63,1.64,1,Synthetic Mirpur Road Kalabagan
+dhanmondi_32,panthapath,1.13,2.95,1,Synthetic Lake Circus Road
+dhanmondi_32,science_lab,1.81,4.53,1,Synthetic Satmasjid South
+kalabagan,panthapath,0.76,2.07,1,Synthetic Panthapath West
+kalabagan,science_lab,1.26,3.15,1,Synthetic Mirpur Road Science Lab
+science_lab,new_market,0.78,2.13,1,Synthetic Elephant-New Market Rd
+science_lab,shahbagh,1.52,3.65,1,Synthetic Elephant Road
+new_market,azimpur,0.78,2.13,1,Synthetic Azimpur Road
+new_market,shahbagh,1.62,4.05,1,Synthetic Nilkhet-Shahbagh Road
+azimpur,shahbagh,1.99,4.78,1,Synthetic Palashi Campus Link
+agargaon,bijoy_sarani,2.18,4.36,1,Synthetic Bijoy Sarani West
+bijoy_sarani,farmgate,1.04,2.40,1,Synthetic Kazi Nazrul North
+farmgate,panthapath,0.75,1.96,1,Synthetic Indira-Panthapath Link
+farmgate,karwan_bazar,0.88,2.11,1,Synthetic Kazi Nazrul Mid
+panthapath,karwan_bazar,0.82,2.05,1,Synthetic Panthapath East
+karwan_bazar,banglamotor,0.72,1.73,1,Synthetic Kazi Nazrul South
+banglamotor,shahbagh,0.97,2.24,1,Synthetic Shahbagh Avenue
+kalabagan,banglamotor,1.70,4.43,1,Synthetic Hatirpool Road
+bijoy_sarani,tejgaon,1.41,2.92,1,Synthetic Tejgaon Link West
+farmgate,tejgaon,1.67,3.71,1,Synthetic Farmgate-Tejgaon Rd
+karwan_bazar,tejgaon,1.93,4.14,1,Synthetic Hatirjheel West Entry
+banglamotor,tejgaon,2.67,5.52,1,Synthetic Moghbazar-Tejgaon Link
+bijoy_sarani,mohakhali,2.67,5.01,1,Synthetic Shaheed Tajuddin West
+tejgaon,mohakhali,1.91,3.82,1,Synthetic Shaheed Tajuddin Ave
+agargaon,mohakhali,3.48,6.74,1,Synthetic Jahangir Gate Link
+mohakhali,banani,2.08,3.90,1,Synthetic Airport Road South
+mohakhali,gulshan_1,1.43,3.06,1,Synthetic Gulshan 1 Avenue West
+banani,gulshan_2,0.94,2.09,1,Synthetic Kemal Ataturk Ave
+banani,gulshan_1,2.22,4.93,1,Synthetic Banani-Gulshan Bridge
+gulshan_1,gulshan_2,1.90,4.07,1,Synthetic Gulshan Avenue
+gulshan_1,badda,1.10,2.54,1,Synthetic Gulshan-Badda Link
+gulshan_2,badda,2.41,5.36,1,Synthetic Pragati Sarani North
+tejgaon,gulshan_1,3.12,6.24,1,Synthetic Hatirjheel Ring Road
