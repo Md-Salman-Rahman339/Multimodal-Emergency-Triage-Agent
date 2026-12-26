@@ -1,0 +1,6 @@
+hospital_id,name,node_id,ed_active,capacity,ed_beds_free,status,latitude,longitude,notes
+hosp-001,Synthetic Mirpur General Hospital,mirpur_11,1,20,6,open,23.8185,90.3698,Synthetic open hospital with cardiac and trauma care; lacks burn_unit.
+hosp-002,Synthetic Central Trauma & Burn Center,shahbagh,1,30,8,open,23.7387,90.3958,Synthetic open hospital with trauma and burn_unit; lacks cardiac_care.
+hosp-003,Synthetic Banani Cardiac Clinic,banani,1,12,0,diversion,23.7936,90.4066,Synthetic facility on diversion with zero free ED beds.
+hosp-004,Synthetic Dhanmondi Community Hospital,dhanmondi_32,0,10,4,closed,23.7512,90.3775,Synthetic closed hospital with inactive ED.
+hosp-005,Synthetic West Access Emergency Clinic,west_access_clinic,1,10,5,open,23.7858,90.3335,Synthetic facility on a one-way outbound node; unreachable from other origins.

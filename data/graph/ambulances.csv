@@ -1,0 +1,9 @@
+ambulance_id,call_sign,status,node_id,vehicle_type,crew_count,speed_kmph,equipment,fuel_pct
+amb-001,AMB-MIR-01,available,mirpur_2,advanced,3,38.0,"[""oxygen"", ""defibrillator"", ""stretcher"", ""trauma_kit""]",88
+amb-002,AMB-FRM-02,available,farmgate,cardiac,4,40.0,"[""oxygen"", ""defibrillator"", ""ecg_monitor"", ""ventilator""]",92
+amb-003,AMB-MOH-03,available,mohakhali,advanced,3,36.0,"[""oxygen"", ""stretcher"", ""trauma_kit""]",76
+amb-004,AMB-DHN-04,available,dhanmondi_27,basic,2,34.0,"[""oxygen"", ""stretcher"", ""first_aid_kit""]",81
+amb-005,AMB-SHY-05,available,shyamoli,basic,0,32.0,"[""oxygen"", ""stretcher""]",70
+amb-006,AMB-MIR-06,busy,mirpur_10,cardiac,3,39.0,"[""oxygen"", ""defibrillator"", ""ecg_monitor""]",64
+amb-007,AMB-GUL-07,offline,gulshan_1,basic,2,33.0,"[""stretcher"", ""first_aid_kit""]",55
+amb-008,AMB-GAB-08,maintenance,gabtoli,advanced,0,35.0,"[""oxygen""]",25

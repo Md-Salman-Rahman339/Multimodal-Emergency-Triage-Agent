@@ -1,0 +1,72 @@
+{
+  "synthetic": true,
+  "approval_required_note": "All protocol drafts are marked approval_status='draft' with source_url=null. No external medical source was invented. Review, optionally replace with supervisor-approved public educational sources, recompute SHA-256 checksums, and mark approval_status='approved' after sign-off.",
+  "documents": [
+    {
+      "doc_id": "chest_pain_reference",
+      "file": "chest_pain_reference.md",
+      "title": "Chest Pain Emergency Intake Reference (Academic Simulation Draft)",
+      "source_name": "Original academic simulation draft (UIU AI Lab team — non-clinical educational workflow notes)",
+      "source_url": null,
+      "license_or_permission": "Original team-authored synthetic academic simulation text; pending team and supervisor approval",
+      "approval_status": "draft",
+      "checksum": "sha256:0701e92a75048f4846e10fdf50570823d310696f68eee180bce30a8c886db3e4",
+      "notes": "Synthetic draft covering chest pain intake checklist and cardiac facility rules. PENDING TEAM/SUPERVISOR APPROVAL: review draft or replace with approved public educational source."
+    },
+    {
+      "doc_id": "breathing_difficulty_reference",
+      "file": "breathing_difficulty_reference.md",
+      "title": "Breathing Difficulty Emergency Intake Reference (Academic Simulation Draft)",
+      "source_name": "Original academic simulation draft (UIU AI Lab team — non-clinical educational workflow notes)",
+      "source_url": null,
+      "license_or_permission": "Original team-authored synthetic academic simulation text; pending team and supervisor approval",
+      "approval_status": "draft",
+      "checksum": "sha256:6bff77716e03ecef81707e22637a3aa6f00d7a03281c6fa8f09449e986cd4704",
+      "notes": "Synthetic draft covering breathing difficulty intake checklist and ventilator facility rules. PENDING TEAM/SUPERVISOR APPROVAL: review draft or replace with approved public educational source."
+    },
+    {
+      "doc_id": "road_accident_first_aid_reference",
+      "file": "road_accident_first_aid_reference.md",
+      "title": "Road Accident Intake and Coordination Reference (Academic Simulation Draft)",
+      "source_name": "Original academic simulation draft (UIU AI Lab team — non-clinical educational workflow notes)",
+      "source_url": null,
+      "license_or_permission": "Original team-authored synthetic academic simulation text; pending team and supervisor approval",
+      "approval_status": "draft",
+      "checksum": "sha256:9c1020cf57194128776afb5ff0a679b4492f10a61d0146cbc416d11910a65251",
+      "notes": "Synthetic draft covering road accident intake, trauma facility rules, and routing verification. PENDING TEAM/SUPERVISOR APPROVAL: review draft or replace with approved public educational source."
+    },
+    {
+      "doc_id": "unconscious_patient_reference",
+      "file": "unconscious_patient_reference.md",
+      "title": "Unconscious Patient Intake Reference (Academic Simulation Draft)",
+      "source_name": "Original academic simulation draft (UIU AI Lab team — non-clinical educational workflow notes)",
+      "source_url": null,
+      "license_or_permission": "Original team-authored synthetic academic simulation text; pending team and supervisor approval",
+      "approval_status": "draft",
+      "checksum": "sha256:d1ccd35c52d119439aee75d50b9d13337fb11b79ef4045be85d4d59d0649cbf3",
+      "notes": "Synthetic draft covering unconsciousness intake rules, unknown preservation, and escalation. PENDING TEAM/SUPERVISOR APPROVAL: review draft or replace with approved public educational source."
+    },
+    {
+      "doc_id": "burn_reference",
+      "file": "burn_reference.md",
+      "title": "Burn Injury Intake Reference (Academic Simulation Draft)",
+      "source_name": "Original academic simulation draft (UIU AI Lab team — non-clinical educational workflow notes)",
+      "source_url": null,
+      "license_or_permission": "Original team-authored synthetic academic simulation text; pending team and supervisor approval",
+      "approval_status": "draft",
+      "checksum": "sha256:6852386e8b68717c1c2fa7ae3bb86a8bba56ad2f3a99816559dd03f01dac7aac",
+      "notes": "Synthetic draft covering burn injury intake checklist and burn_unit facility filtering. PENDING TEAM/SUPERVISOR APPROVAL: review draft or replace with approved public educational source."
+    },
+    {
+      "doc_id": "general_emergency_workflow",
+      "file": "general_emergency_workflow.md",
+      "title": "General Emergency Simulation Workflow and Safety Reference (Academic Draft)",
+      "source_name": "Original academic simulation draft (UIU AI Lab team — non-clinical educational workflow notes)",
+      "source_url": null,
+      "license_or_permission": "Original team-authored synthetic academic simulation text; pending team and supervisor approval",
+      "approval_status": "draft",
+      "checksum": "sha256:1912a55b20dc6904486f216342ad68db36d3405ad388806867752f764752a06e",
+      "notes": "Synthetic draft covering academic simulation scope, unknown preservation, and human review governance. PENDING TEAM/SUPERVISOR APPROVAL: confirm with team and supervisor before marking approved."
+    }
+  ]
+}

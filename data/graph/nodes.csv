@@ -1,0 +1,37 @@
+node_id,name,area,latitude,longitude
+mirpur_10,Mirpur 10 Circle,Mirpur,23.8069,90.3687
+mirpur_1,Mirpur 1 Bus Stand,Mirpur,23.7956,90.3537
+mirpur_2,Mirpur 2 Stadium Gate,Mirpur,23.8042,90.3612
+mirpur_6,Mirpur 6 Market,Mirpur,23.8124,90.3635
+mirpur_11,Mirpur 11 Central Node,Mirpur,23.8185,90.3698
+mirpur_12,Mirpur 12 Bus Depot,Mirpur,23.8282,90.3646
+mirpur_14,Mirpur 14 Police Lines,Mirpur,23.7995,90.3865
+pallabi,Pallabi Metro Plaza,Mirpur,23.824,90.3662
+kazipara,Kazipara Station,Mirpur,23.7975,90.3728
+shewrapara,Shewrapara Intersection,Mirpur,23.7911,90.3752
+agargaon,Agargaon Crossing,Sher-e-Bangla Nagar,23.7786,90.3788
+technical_more,Technical More Junction,Mirpur,23.7819,90.3515
+gabtoli,Gabtoli Terminal,West Dhaka,23.7834,90.3418
+west_access_clinic,West Access Clinic Gate,West Dhaka,23.7858,90.3335
+kallyanpur,Kallyanpur Bus Stop,West Dhaka,23.7798,90.3608
+shyamoli,Shyamoli Square,Mohammadpur,23.7745,90.3654
+mohammadpur,Mohammadpur Town Hall,Mohammadpur,23.7654,90.3586
+asad_gate,Asad Gate Crossing,Mohammadpur,23.7602,90.3712
+dhanmondi_27,Dhanmondi 27 Road,Dhanmondi,23.7568,90.3745
+dhanmondi_32,Dhanmondi 32 Lake Point,Dhanmondi,23.7512,90.3775
+kalabagan,Kalabagan Crossing,Dhanmondi,23.7485,90.3818
+panthapath,Panthapath Signal,Central Dhaka,23.7524,90.3865
+farmgate,Farmgate Overpass,Tejgaon,23.7573,90.3895
+karwan_bazar,Karwan Bazar Circle,Tejgaon,23.7514,90.3932
+banglamotor,Banglamotor Crossing,Central Dhaka,23.746,90.3948
+shahbagh,Shahbagh Square,Shahbagh,23.7387,90.3958
+science_lab,Science Lab Intersection,Dhanmondi,23.7392,90.3834
+new_market,New Market Gate,Azimpur,23.7332,90.3845
+azimpur,Azimpur Bus Stand,Old Dhaka,23.7275,90.3862
+bijoy_sarani,Bijoy Sarani Crossing,Tejgaon,23.7652,90.389
+tejgaon,Tejgaon Industrial Link,Tejgaon,23.764,90.4005
+mohakhali,Mohakhali Flyover South,Mohakhali,23.7778,90.4055
+banani,Banani 11 Junction,Banani,23.7936,90.4066
+gulshan_1,Gulshan 1 Circle,Gulshan,23.7805,90.4168
+gulshan_2,Gulshan 2 Circle,Gulshan,23.7948,90.4143
+badda,Badda Link Road,Badda,23.7812,90.4258
