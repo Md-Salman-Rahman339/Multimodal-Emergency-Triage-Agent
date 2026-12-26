@@ -219,3 +219,13 @@ labelling rubric and have a second member review a sample.
 - Chunk boundaries can split context; heading-aware chunking reduces but does not
   eliminate this.
 - Similarity scores are not calibrated relevance probabilities.
+- **No-result threshold limitation:** A single cosine similarity threshold does not
+  reliably separate in-scope queries from out-of-scope queries on this small corpus.
+  Normalized `intfloat/multilingual-e5-base` vectors occupy a narrow cosine cone
+  where out-of-scope queries can still score roughly `0.75-0.80`, whereas offline
+  lexical fake embedders produce much lower scores (`~0.10-0.60`) where pure-Bangla
+  in-scope queries overlap with out-of-scope noise. Accordingly, `FAISSRetriever`
+  defaults to `min_similarity=None` (plain top-K cosine similarity without dropping
+  relevant results), keeps `min_similarity` as an optional setting, returns `[]` on
+  empty indexes, and reports out-of-scope queries separately with their real
+  similarity scores in `evaluate_retrieval`.

@@ -10,6 +10,8 @@ __pycache__/
 *.db-*
 data/audio/*
 !data/audio/.gitkeep
+data/index/*
+!data/index/.gitkeep
 *.faiss
 *.index
 faiss.index
