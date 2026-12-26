@@ -105,6 +105,15 @@ class ValidateSafetyArgs(ContractModel):
     draft: RecommendationDraft
     retrieved_ids: list[Identifier] = Field(default_factory=list)
     tool_resource_ids: list[Identifier] = Field(default_factory=list)
+    source_text: str | None = None
+    asr_status: str | None = None
+    asr_duration_sec: float | None = None
+    asr_confidence: float | None = None
+    tool_ambulance: AmbulanceRecommendation | None = None
+    tool_hospitals: HospitalRecommendation | None = None
+    retrieved_chunks: list[RetrievedChunk] | None = None
+    secondary_fields: PatientFields | None = None
+    valid_graph_node_ids: list[Identifier] | None = None
 
 
 class RecordAuditArgs(ContractModel):
@@ -234,7 +243,7 @@ class AuditStoreProtocol(Protocol):
 class RecommendationStoreProtocol(Protocol):
     """Structural protocol matching M1's RecommendationRepository."""
 
-    def save(self, recommendation: Recommendation) -> None: ...
+    def save(self, recommendation: Recommendation) -> Any: ...
 
 
 __all__ = [
