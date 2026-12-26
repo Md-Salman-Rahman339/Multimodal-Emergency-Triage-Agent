@@ -43,7 +43,11 @@ from triage.agent.schemas import (
     TranscribeAudioArgs,
     ValidateSafetyArgs,
 )
-from triage.core.exceptions import TriageError, TriageValidationError
+from triage.core.exceptions import (
+    ServiceUnavailableError,
+    TriageError,
+    TriageValidationError,
+)
 from triage.core.models import (
     AmbulanceRecommendation,
     AuditEvent,
@@ -53,6 +57,8 @@ from triage.core.models import (
     TranscriptResult,
 )
 from triage.rag.retriever import Retriever
+from triage.safety.review import GuardedAuditRepository, redact_audit_payload
+from triage.safety.rules import DeterministicSafetyValidator, SafetyContext
 
 TIn = TypeVar("TIn", bound=BaseModel)
 TOut = TypeVar("TOut", bound=BaseModel)
@@ -148,7 +154,11 @@ class ToolRegistry:
         if default_timeout_sec is not None and default_timeout_sec <= 0.0:
             raise TriageValidationError("default_timeout_sec must be > 0")
         self._tools: dict[str, Tool] = {}
-        self._audit_repo = audit_repo
+        self._audit_repo: AuditStoreProtocol | None = (
+            audit_repo
+            if audit_repo is None or isinstance(audit_repo, GuardedAuditRepository)
+            else GuardedAuditRepository(audit_repo)
+        )
         self._default_timeout_sec = default_timeout_sec
         self._history: list[ToolExecutionRecord] = []
 
@@ -195,19 +205,24 @@ class ToolRegistry:
                     case_id=case_id,
                     event_type="error",
                     actor="agent",
-                    payload={
-                        "stage": "tool_registry",
-                        "tool_name": tool_name,
-                        "error_code": error_code,
-                        "arg_keys": list(arg_keys),
-                        "arg_type": arg_type,
-                    },
+                    payload=redact_audit_payload(
+                        {
+                            "stage": "tool_registry",
+                            "tool_name": tool_name,
+                            "error_code": error_code,
+                            "arg_keys": list(arg_keys),
+                            "arg_type": arg_type,
+                        }
+                    ),
                     correlation_id=correlation_id,
                 )
             )
-        except Exception:
-            # Audit failure never turns into tool success; caller still sees error.
-            return
+        except TriageError:
+            raise
+        except Exception as exc:
+            raise ServiceUnavailableError(
+                "Audit log write failed during tool error handling; failing closed."
+            ) from exc
 
     def _execute_with_optional_timeout(
         self,
@@ -458,25 +473,73 @@ def make_validate_safety_tool(
     safety_validator: SafetyValidatorProtocol,
 ) -> FunctionTool[ValidateSafetyArgs, SafetyResult]:
     """Wrap an injected M3 safety validator as an allowlisted tool."""
+
+    def _run(args: ValidateSafetyArgs) -> SafetyResult:
+        has_context = any(
+            item is not None
+            for item in (
+                args.source_text,
+                args.asr_status,
+                args.asr_duration_sec,
+                args.asr_confidence,
+                args.tool_ambulance,
+                args.tool_hospitals,
+                args.retrieved_chunks,
+                args.secondary_fields,
+                args.valid_graph_node_ids,
+            )
+        )
+        if has_context and isinstance(safety_validator, DeterministicSafetyValidator):
+            ctx = SafetyContext(
+                source_text=args.source_text,
+                asr_status=args.asr_status,
+                asr_duration_sec=args.asr_duration_sec,
+                asr_confidence=args.asr_confidence,
+                tool_ambulance=args.tool_ambulance,
+                tool_hospitals=args.tool_hospitals,
+                retrieved_chunks=args.retrieved_chunks,
+                secondary_fields=args.secondary_fields,
+                valid_graph_node_ids=args.valid_graph_node_ids,
+            )
+            return safety_validator.validate_with_context(
+                args.draft,
+                set(args.retrieved_ids),
+                set(args.tool_resource_ids),
+                context=ctx,
+            )
+        return safety_validator.validate(
+            args.draft, set(args.retrieved_ids), set(args.tool_resource_ids)
+        )
+
     return FunctionTool(
         name=ToolName.VALIDATE_SAFETY,
         input_model=ValidateSafetyArgs,
         output_model=SafetyResult,
-        handler=lambda args: safety_validator.validate(
-            args.draft, set(args.retrieved_ids), set(args.tool_resource_ids)
-        ),
+        handler=_run,
     )
 
 
 def make_record_audit_tool(
     audit_repo: AuditStoreProtocol,
 ) -> FunctionTool[RecordAuditArgs, RecordAuditOutput]:
-    """Wrap an injected M1 audit repository as an allowlisted tool."""
+    """Wrap an injected M1 audit repository as an allowlisted redacted tool."""
+    guarded: AuditStoreProtocol = (
+        audit_repo
+        if isinstance(audit_repo, GuardedAuditRepository)
+        else GuardedAuditRepository(audit_repo)
+    )
+
+    def _run(args: RecordAuditArgs) -> RecordAuditOutput:
+        sanitized = args.event.model_copy(
+            update={"payload": redact_audit_payload(args.event.payload)}
+        )
+        return RecordAuditOutput(audit_id=guarded.append(sanitized))
+
     return FunctionTool(
         name=ToolName.RECORD_AUDIT,
         input_model=RecordAuditArgs,
         output_model=RecordAuditOutput,
-        handler=lambda args: RecordAuditOutput(audit_id=audit_repo.append(args.event)),
+        handler=_run,
     )
 
 

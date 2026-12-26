@@ -16,7 +16,7 @@ Follows ``docs/13_AI_AGENT_DESIGN.md`` and ``docs/INTERFACE_AGREEMENT.md`` secti
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
@@ -47,9 +47,7 @@ from triage.agent.tools import (
     make_validate_safety_tool,
 )
 from triage.core.enums import (
-    Breathing,
     CaseStatus,
-    Consciousness,
     ExtractionMethod,
     InputType,
     RecommendationStatus,
@@ -62,9 +60,11 @@ from triage.core.exceptions import (
 )
 from triage.core.models import (
     DEFAULT_DISCLAIMER,
+    AmbulanceInfo,
     AmbulanceRecommendation,
     AuditEvent,
     CaseRecord,
+    HospitalInfo,
     HospitalRecommendation,
     OrchestrationResult,
     PatientFields,
@@ -75,6 +75,14 @@ from triage.core.models import (
     TranscriptResult,
 )
 from triage.rag.retriever import Retriever, build_retrieval_query
+from triage.safety.escalation import evaluate_escalation
+from triage.safety.review import GuardedAuditRepository, redact_audit_payload
+from triage.safety.rules import (
+    DeterministicSafetyValidator,
+    compose_template_summary,
+    derive_required_facilities,
+    load_graph_node_ids,
+)
 
 _TERMINAL_STATUSES = frozenset(
     {CaseStatus.APPROVED, CaseStatus.REJECTED, CaseStatus.FAILED}
@@ -94,28 +102,6 @@ def _dedupe_flags(flags: Sequence[str]) -> list[str]:
             seen.add(cleaned)
             ordered.append(cleaned)
     return ordered
-
-
-def derive_required_facilities(fields: PatientFields) -> frozenset[str]:
-    """Deterministically derive required simulated hospital facilities from fields."""
-    required: set[str] = {"er_basic"}
-    symptoms = set(fields.reported_symptoms)
-    if "chest_pain" in symptoms:
-        required.add("cardiac_care")
-    if "breathing_difficulty" in symptoms or fields.breathing in {
-        Breathing.DIFFICULT,
-        Breathing.ABSENT,
-    }:
-        required.add("ventilator")
-    if "bleeding" in symptoms or "fracture" in symptoms:
-        required.add("trauma")
-    if "burn" in symptoms:
-        required.add("burn_unit")
-    if fields.consciousness is Consciousness.UNCONSCIOUS:
-        required.add("ventilator")
-    if fields.age_years is not None and fields.age_years < 12:
-        required.add("pediatric")
-    return frozenset(required)
 
 
 def _apply_location_aliases(
@@ -141,136 +127,6 @@ def _apply_location_aliases(
     data["location_node_id"] = resolved
     data.pop("missing_fields", None)
     return PatientFields.model_validate(data)
-
-
-class _BaselineSafetyValidator:
-    """Conservative fail-closed fallback validator used when M3-10 is not injected."""
-
-    def validate(
-        self,
-        draft: RecommendationDraft,
-        retrieved_ids: set[str],
-        tool_resource_ids: set[str],
-    ) -> SafetyResult:
-        flags: list[str] = []
-        rule_ids: list[str] = ["SR-21"]
-        blocked = False
-
-        if draft.extracted_fields.missing_fields:
-            flags.append("missing_required_fields")
-            rule_ids.append("SR-02")
-        if not draft.sources:
-            flags.append("no_sources")
-            rule_ids.append("SR-06")
-        if any(chunk.chunk_id not in retrieved_ids for chunk in draft.sources):
-            flags.append("unverified_citation")
-            rule_ids.append("SR-07")
-            blocked = True
-        if (
-            draft.ambulance is not None
-            and draft.ambulance.selected_ambulance_id is not None
-            and draft.ambulance.selected_ambulance_id not in tool_resource_ids
-        ):
-            flags.append("unverified_ambulance_id")
-            rule_ids.append("SR-08")
-            blocked = True
-        if draft.hospitals is not None:
-            for cand in draft.hospitals.ranked:
-                if cand.hospital_id not in tool_resource_ids:
-                    flags.append("unverified_hospital_id")
-                    rule_ids.append("SR-09")
-                    blocked = True
-                    break
-        return SafetyResult(
-            flags=_dedupe_flags(flags),
-            requires_review=True,
-            blocked=blocked,
-            rule_ids=_dedupe_flags(rule_ids),
-        )
-
-
-def compose_template_summary(
-    *,
-    fields: PatientFields,
-    sources: Sequence[RetrievedChunk],
-    ambulance: AmbulanceRecommendation | None,
-    hospitals: HospitalRecommendation | None,
-    flags: Sequence[str],
-) -> str:
-    """Compose a deterministic, hallucination-free summary from validated tool data."""
-    location_display = fields.location_node_id or fields.location_text or "unknown"
-    symptoms_display = (
-        ", ".join(fields.reported_symptoms) if fields.reported_symptoms else "none"
-    )
-    age_display = (
-        f"{fields.age_years} years" if fields.age_years is not None else "unknown"
-    )
-    missing_display = (
-        ", ".join(fields.missing_fields) if fields.missing_fields else "none"
-    )
-
-    if ambulance is None:
-        ambulance_line = "Simulated ambulance: none (location node unavailable)"
-    elif ambulance.selected_ambulance_id is None:
-        reasons = ", ".join(
-            f"{item.resource_id} ({item.reason})" for item in ambulance.excluded
-        )
-        ambulance_line = "Simulated ambulance: none eligible" + (
-            f" [excluded: {reasons}]" if reasons else ""
-        )
-    else:
-        route = ambulance.selected_route
-        cost_str = (
-            f"{route.cost_min:.2f} min"
-            if route is not None and route.cost_min is not None
-            else "n/a"
-        )
-        ambulance_line = (
-            f"Simulated ambulance: {ambulance.selected_ambulance_id} "
-            f"(route cost {cost_str})"
-        )
-
-    if hospitals is None:
-        hospital_line = "Hospital ranking: none (location node unavailable)"
-    elif not hospitals.ranked:
-        reasons = ", ".join(
-            f"{item.resource_id} ({item.reason})" for item in hospitals.excluded
-        )
-        hospital_line = "Hospital ranking: none eligible" + (
-            f" [excluded: {reasons}]" if reasons else ""
-        )
-    else:
-        ranked_items = ", ".join(
-            f"{cand.rank}) {cand.hospital_id} ({cand.name}, "
-            f"{cand.estimated_cost_min:.2f} min)"
-            for cand in hospitals.ranked
-        )
-        hospital_line = f"Hospital ranking: {ranked_items}"
-
-    if sources:
-        source_line = "Protocol sources: " + ", ".join(
-            f"[{chunk.doc_id}#{chunk.chunk_id}]" for chunk in sources
-        )
-    else:
-        source_line = "Protocol sources: none"
-
-    flags_display = ", ".join(flags) if flags else "none"
-    lines = [
-        DEFAULT_DISCLAIMER,
-        (
-            f"Extracted fields: location={location_display}; "
-            f"symptoms={symptoms_display}; age={age_display}; "
-            f"consciousness={fields.consciousness.value}; "
-            f"breathing={fields.breathing.value}"
-        ),
-        f"Missing: {missing_display}",
-        ambulance_line,
-        hospital_line,
-        source_line,
-        f"Flags: {flags_display}",
-        "Requires human review: yes",
-    ]
-    return "\n".join(lines)
 
 
 def _collect_allowed_resource_ids(
@@ -308,6 +164,11 @@ class TriageOrchestrator:
         audit_repo: AuditStoreProtocol | None = None,
         recommendation_repo: RecommendationStoreProtocol | None = None,
         location_aliases: Mapping[str, str] | None = None,
+        valid_graph_node_ids: Collection[str] | None = None,
+        ambulance_catalog: Mapping[str, AmbulanceInfo] | None = None,
+        hospital_catalog: Mapping[str, HospitalInfo] | None = None,
+        max_audio_seconds: int = 120,
+        escalation_confidence_threshold: float | None = None,
         top_k: int = 4,
         allow_llm_explanation: bool = False,
         tool_timeout_sec: float | None = None,
@@ -315,20 +176,38 @@ class TriageOrchestrator:
         if not 1 <= top_k <= 10:
             raise TriageValidationError("top_k must be between 1 and 10")
         self._case_repo = case_repo
-        self._audit_repo = audit_repo
+        self._audit_repo: AuditStoreProtocol | None = (
+            audit_repo
+            if audit_repo is None or isinstance(audit_repo, GuardedAuditRepository)
+            else GuardedAuditRepository(audit_repo)
+        )
         self._recommendation_repo = recommendation_repo
         self._location_aliases = dict(location_aliases) if location_aliases else None
+        self._valid_graph_node_ids: frozenset[str] = (
+            frozenset(valid_graph_node_ids)
+            if valid_graph_node_ids is not None
+            else load_graph_node_ids()
+        )
+        self._escalation_confidence_threshold = escalation_confidence_threshold
         self._top_k = top_k
         # Deliberate safety limitation: free-form LLM explanation composition is
         # disabled even when llm_client or allow_llm_explanation=True is passed.
         self._llm_explanation_requested = bool(allow_llm_explanation)
         self._llm_client = llm_client
         self._safety_validator: SafetyValidatorProtocol = (
-            safety_validator or _BaselineSafetyValidator()
+            safety_validator
+            or DeterministicSafetyValidator(
+                valid_graph_node_ids=self._valid_graph_node_ids,
+                ambulance_catalog=ambulance_catalog,
+                hospital_catalog=hospital_catalog,
+                location_aliases=location_aliases,
+                max_audio_seconds=max_audio_seconds,
+                escalation_confidence_threshold=escalation_confidence_threshold,
+            )
         )
 
         self._registry = ToolRegistry(
-            audit_repo=audit_repo, default_timeout_sec=tool_timeout_sec
+            audit_repo=self._audit_repo, default_timeout_sec=tool_timeout_sec
         )
         if asr_adapter is not None:
             self._registry.register(make_transcribe_audio_tool(asr_adapter))
@@ -339,8 +218,8 @@ class TriageOrchestrator:
             self._registry.register(make_comparison_route_tool(route_comparator))
         self._registry.register(make_recommend_hospitals_tool(hospital_service))
         self._registry.register(make_validate_safety_tool(self._safety_validator))
-        if audit_repo is not None:
-            self._registry.register(make_record_audit_tool(audit_repo))
+        if self._audit_repo is not None:
+            self._registry.register(make_record_audit_tool(self._audit_repo))
 
     @property
     def registry(self) -> ToolRegistry:
@@ -355,12 +234,14 @@ class TriageOrchestrator:
         event_type: str,
         actor: str,
         payload: dict[str, Any],
+        correlation_id: str,
     ) -> None:
         event = AuditEvent(
             case_id=case_id,
             event_type=event_type,
             actor=actor,
-            payload=payload,
+            payload=redact_audit_payload(payload),
+            correlation_id=correlation_id,
             created_at=_utc_now(),
         )
         if self._audit_repo is not None:
@@ -388,6 +269,10 @@ class TriageOrchestrator:
             ambulance=ambulance,
             hospitals=hospitals,
             flags=_dedupe_flags(flags),
+            valid_graph_node_ids=self._valid_graph_node_ids,
+            tool_ambulance=ambulance,
+            tool_hospitals=hospitals,
+            retrieved_chunks=sources,
         )
         return template_summary, model_info
 
@@ -400,6 +285,10 @@ class TriageOrchestrator:
         flags: list[str],
         events: list[AuditEvent],
         transition_to_pending: bool,
+        correlation_id: str,
+        asr_status: str | None = None,
+        asr_duration_sec: float | None = None,
+        asr_confidence: float | None = None,
     ) -> OrchestrationResult:
         # Step 4: retrieve_protocols (real M3 Retriever via allowlisted ToolRegistry)
         query = build_retrieval_query(fields, transcript_snippet=snippet_text)
@@ -407,6 +296,7 @@ class TriageOrchestrator:
             ToolName.RETRIEVE_PROTOCOLS,
             {"query": query, "top_k": self._top_k},
             case_id=case_id,
+            correlation_id=correlation_id,
         )
         if retrieval_res.ok and isinstance(
             retrieval_res.output, RetrieveProtocolsOutput
@@ -425,6 +315,7 @@ class TriageOrchestrator:
                         "stage": "retrieve_protocols",
                         "error_code": retrieval_res.error_code or "retrieval_failed",
                     },
+                    correlation_id=correlation_id,
                 )
         if not sources:
             flags.append("no_sources")
@@ -438,18 +329,25 @@ class TriageOrchestrator:
                 "chunk_ids": [chunk.chunk_id for chunk in sources],
                 "doc_ids": sorted({chunk.doc_id for chunk in sources}),
             },
+            correlation_id=correlation_id,
         )
 
-        # Step 5: deterministic routing and resource filtering when node is known
+        # Step 5: deterministic routing and filtering when node is valid (SR-05)
         ambulance: AmbulanceRecommendation | None = None
         hospitals: HospitalRecommendation | None = None
-        if fields.location_node_id is None:
+        node_missing_or_unknown = (
+            fields.location_node_id is None
+            or fields.location_node_id not in self._valid_graph_node_ids
+        )
+        if node_missing_or_unknown:
             flags.append("missing_location")
         else:
+            assert fields.location_node_id is not None
             amb_res = self._registry.run(
                 ToolName.FIND_AVAILABLE_AMBULANCES,
                 {"origin_node_id": fields.location_node_id},
                 case_id=case_id,
+                correlation_id=correlation_id,
             )
             if amb_res.ok and isinstance(amb_res.output, AmbulanceRecommendation):
                 ambulance = amb_res.output
@@ -464,6 +362,7 @@ class TriageOrchestrator:
                         "excluded_count": len(ambulance.excluded),
                         "selected_id": ambulance.selected_ambulance_id,
                     },
+                    correlation_id=correlation_id,
                 )
                 self._emit_audit(
                     events,
@@ -484,6 +383,7 @@ class TriageOrchestrator:
                             else None
                         ),
                     },
+                    correlation_id=correlation_id,
                 )
                 if ambulance.selected_ambulance_id is None:
                     flags.append("no_eligible_ambulance")
@@ -499,6 +399,7 @@ class TriageOrchestrator:
                             "stage": "find_available_ambulances",
                             "error_code": amb_res.error_code or "tool_error",
                         },
+                        correlation_id=correlation_id,
                     )
 
             required_facilities = sorted(derive_required_facilities(fields))
@@ -509,6 +410,7 @@ class TriageOrchestrator:
                     "required_facilities": required_facilities,
                 },
                 case_id=case_id,
+                correlation_id=correlation_id,
             )
             if hosp_res.ok and isinstance(hosp_res.output, HospitalRecommendation):
                 hospitals = hosp_res.output
@@ -523,6 +425,7 @@ class TriageOrchestrator:
                         "ranked_count": len(hospitals.ranked),
                         "excluded_count": len(hospitals.excluded),
                     },
+                    correlation_id=correlation_id,
                 )
                 if not hospitals.ranked:
                     flags.append("no_eligible_hospital")
@@ -538,6 +441,7 @@ class TriageOrchestrator:
                             "stage": "recommend_hospitals",
                             "error_code": hosp_res.error_code or "tool_error",
                         },
+                        correlation_id=correlation_id,
                     )
 
         # Step 6: compose draft strictly via deterministic template
@@ -564,14 +468,31 @@ class TriageOrchestrator:
         tool_resource_ids = sorted(
             _collect_allowed_resource_ids(ambulance=ambulance, hospitals=hospitals)
         )
+        safety_args: dict[str, Any] = {
+            "draft": initial_draft,
+            "retrieved_ids": retrieved_ids,
+            "tool_resource_ids": tool_resource_ids,
+            "retrieved_chunks": sources,
+            "valid_graph_node_ids": sorted(self._valid_graph_node_ids),
+        }
+        if ambulance is not None:
+            safety_args["tool_ambulance"] = ambulance
+        if hospitals is not None:
+            safety_args["tool_hospitals"] = hospitals
+        if snippet_text is not None:
+            safety_args["source_text"] = snippet_text
+        if asr_status is not None:
+            safety_args["asr_status"] = asr_status
+        if asr_duration_sec is not None:
+            safety_args["asr_duration_sec"] = asr_duration_sec
+        if asr_confidence is not None:
+            safety_args["asr_confidence"] = asr_confidence
+
         safety_res = self._registry.run(
             ToolName.VALIDATE_SAFETY,
-            {
-                "draft": initial_draft,
-                "retrieved_ids": retrieved_ids,
-                "tool_resource_ids": tool_resource_ids,
-            },
+            safety_args,
             case_id=case_id,
+            correlation_id=correlation_id,
         )
         if safety_res.ok and isinstance(safety_res.output, SafetyResult):
             safety = safety_res.output
@@ -590,7 +511,7 @@ class TriageOrchestrator:
                 flags=["safety_validator_failed"],
                 requires_review=True,
                 blocked=True,
-                rule_ids=["SR-FAIL-CLOSED"],
+                rule_ids=["SR-21", "SR-FAIL-CLOSED"],
             )
             if self._audit_repo is None:
                 self._emit_audit(
@@ -603,15 +524,54 @@ class TriageOrchestrator:
                         "error_code": safety_res.error_code
                         or "safety_validator_failed",
                     },
+                    correlation_id=correlation_id,
                 )
 
         merged_flags = _dedupe_flags([*initial_draft.flags, *safety.flags])
-        final_summary = compose_template_summary(
-            fields=fields,
-            sources=sources,
+        escalation = evaluate_escalation(
+            fields,
+            safety=safety,
             ambulance=ambulance,
             hospitals=hospitals,
+            sources=sources,
+            asr_status=asr_status,
+            asr_confidence=asr_confidence,
+            confidence_threshold=self._escalation_confidence_threshold,
             flags=merged_flags,
+        )
+        summary_ambulance = ambulance
+        summary_hospitals = hospitals
+        summary_sources: Sequence[RetrievedChunk] = sources
+        if safety.blocked:
+            flag_set = set(merged_flags)
+            if flag_set & {
+                "llm_unverified_value",
+                "ineligible_ambulance_selected",
+                "unreachable_resource_selected",
+                "ineligible_substitution",
+            }:
+                summary_ambulance = None
+            if flag_set & {
+                "llm_unverified_value",
+                "ineligible_hospital_selected",
+                "unreachable_resource_selected",
+                "ineligible_substitution",
+                "nondeterministic_required_facilities",
+            }:
+                summary_hospitals = None
+            if flag_set & {"invalid_citation", "unapproved_free_text"}:
+                summary_sources = []
+
+        final_summary = compose_template_summary(
+            fields=fields,
+            sources=summary_sources,
+            ambulance=summary_ambulance,
+            hospitals=summary_hospitals,
+            flags=merged_flags,
+            valid_graph_node_ids=self._valid_graph_node_ids,
+            tool_ambulance=summary_ambulance,
+            tool_hospitals=summary_hospitals,
+            retrieved_chunks=summary_sources,
         )
         final_draft = initial_draft.model_copy(
             update={"summary": final_summary, "flags": merged_flags}
@@ -626,7 +586,10 @@ class TriageOrchestrator:
                 "blocked": safety.blocked,
                 "flag_count": len(merged_flags),
                 "rule_ids": list(safety.rule_ids),
+                "escalation_priority": escalation.priority.value,
+                "escalation_reason_count": len(escalation.reasons),
             },
+            correlation_id=correlation_id,
         )
 
         # Step 8: persist recommendation as pending_review (never approved)
@@ -652,7 +615,10 @@ class TriageOrchestrator:
                 selected_hospital_id=selected_hosp_id,
                 reasons=list(safety.rule_ids),
                 flags=merged_flags,
-                model_info=model_info,
+                model_info={
+                    **model_info,
+                    "escalation_priority": escalation.priority.value,
+                },
                 created_at=now,
                 updated_at=now,
             )
@@ -669,6 +635,7 @@ class TriageOrchestrator:
                 "requires_human_review": True,
                 "composition_mode": model_info.get("composition_mode", "template"),
             },
+            correlation_id=correlation_id,
         )
 
         all_events = (
@@ -686,6 +653,7 @@ class TriageOrchestrator:
 
     def process(self, case: CaseRecord) -> OrchestrationResult:
         """Execute the fixed deterministic pipeline for a newly received case."""
+        correlation_id = str(uuid4())
         events: list[AuditEvent] = []
         flags: list[str] = []
 
@@ -696,15 +664,20 @@ class TriageOrchestrator:
             event_type="case_received",
             actor="system",
             payload={"input_type": case.input_type.value},
+            correlation_id=correlation_id,
         )
         if self._case_repo is not None and case.status is CaseStatus.RECEIVED:
             self._case_repo.set_status(case.case_id, CaseStatus.PROCESSING)
 
         # Step 2: optional transcribe_audio for audio inputs
         text_for_extraction: str | None = case.raw_text
+        asr_status: str | None = None
+        asr_duration_sec: float | None = None
+        asr_confidence: float | None = None
         if case.input_type is InputType.AUDIO:
             if not case.audio_ref:
                 flags.append("asr_failed")
+                asr_status = "error"
                 self._emit_audit(
                     events,
                     case_id=case.case_id,
@@ -714,15 +687,20 @@ class TriageOrchestrator:
                         "stage": "transcribe_audio",
                         "error_code": "missing_audio",
                     },
+                    correlation_id=correlation_id,
                 )
             else:
                 asr_res = self._registry.run(
                     ToolName.TRANSCRIBE_AUDIO,
                     {"audio_ref": case.audio_ref, "language": "bn"},
                     case_id=case.case_id,
+                    correlation_id=correlation_id,
                 )
                 if asr_res.ok and isinstance(asr_res.output, TranscriptResult):
                     transcript = asr_res.output
+                    asr_status = transcript.status
+                    asr_duration_sec = transcript.duration_sec
+                    asr_confidence = transcript.language_probability
                     text_for_extraction = transcript.text.strip() or None
                     if transcript.status != "ok" or text_for_extraction is None:
                         flags.append("asr_empty_or_error")
@@ -749,9 +727,11 @@ class TriageOrchestrator:
                             "duration_sec": transcript.duration_sec,
                             "status": transcript.status,
                         },
+                        correlation_id=correlation_id,
                     )
                 else:
                     flags.append("asr_failed")
+                    asr_status = "error"
                     if self._audit_repo is None:
                         self._emit_audit(
                             events,
@@ -762,6 +742,7 @@ class TriageOrchestrator:
                                 "stage": "transcribe_audio",
                                 "error_code": asr_res.error_code or "asr_failed",
                             },
+                            correlation_id=correlation_id,
                         )
 
         # Step 3: extract_fields
@@ -770,6 +751,7 @@ class TriageOrchestrator:
             text=text_for_extraction,
             flags=flags,
             events=events,
+            correlation_id=correlation_id,
         )
 
         return self._run_downstream(
@@ -779,6 +761,10 @@ class TriageOrchestrator:
             flags=flags,
             events=events,
             transition_to_pending=True,
+            correlation_id=correlation_id,
+            asr_status=asr_status,
+            asr_duration_sec=asr_duration_sec,
+            asr_confidence=asr_confidence,
         )
 
     def _extract_and_persist_fields(
@@ -788,6 +774,7 @@ class TriageOrchestrator:
         text: str | None,
         flags: list[str],
         events: list[AuditEvent],
+        correlation_id: str,
     ) -> PatientFields:
         cleaned = text.strip() if text is not None else ""
         if not cleaned:
@@ -798,11 +785,12 @@ class TriageOrchestrator:
                 ToolName.EXTRACT_FIELDS,
                 {"text": cleaned},
                 case_id=case_id,
+                correlation_id=correlation_id,
             )
             if ext_res.ok and isinstance(ext_res.output, PatientFields):
                 fields = _apply_location_aliases(ext_res.output, self._location_aliases)
             else:
-                flags.append("extraction_failed")
+                flags.extend(["extraction_failed", "extraction_invalid"])
                 fields = PatientFields()
                 if self._audit_repo is None:
                     self._emit_audit(
@@ -814,6 +802,7 @@ class TriageOrchestrator:
                             "stage": "extract_fields",
                             "error_code": ext_res.error_code or "extraction_failed",
                         },
+                        correlation_id=correlation_id,
                     )
 
         if self._case_repo is not None:
@@ -829,6 +818,7 @@ class TriageOrchestrator:
                 "symptom_count": len(fields.reported_symptoms),
                 "has_location_node": fields.location_node_id is not None,
             },
+            correlation_id=correlation_id,
         )
         return fields
 
@@ -846,6 +836,7 @@ class TriageOrchestrator:
                 f"Case '{case_id}' is {existing.status.value} and cannot be recomputed"
             )
 
+        correlation_id = str(uuid4())
         events: list[AuditEvent] = []
         flags: list[str] = []
         active_text = (
@@ -867,6 +858,7 @@ class TriageOrchestrator:
                 text=active_text,
                 flags=flags,
                 events=events,
+                correlation_id=correlation_id,
             )
 
         return self._run_downstream(
@@ -876,6 +868,7 @@ class TriageOrchestrator:
             flags=flags,
             events=events,
             transition_to_pending=(existing.status is CaseStatus.PROCESSING),
+            correlation_id=correlation_id,
         )
 
 

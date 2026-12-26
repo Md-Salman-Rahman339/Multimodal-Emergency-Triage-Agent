@@ -7,7 +7,14 @@ or incomplete cases cannot be auto-approved, the LLM cannot override facts, and 
 decision is auditable. Owner: Member 3, with Member 1 for storage/API enforcement,
 Member 2 for input validation, and Member 4 for tool invariants.
 
-Current status: **Planned.** `src/triage/safety/` is a placeholder package.
+Current status: **Implemented (M3-10 / M3-11).** Deterministic rules `SR-01`..`SR-21`,
+monotonic escalation policy, human review state-machine guards, and audit integrity
+checks live in `src/triage/safety/` (`rules.py`, `escalation.py`, `review.py`) and
+are integrated into `TriageOrchestrator` (`src/triage/agent/orchestrator.py`). Boundary
+enforcement for HTTP uploads (`SR-01`), SQLite persistence/review (`SR-17`, `SR-18`,
+`SR-20`), ASR duration preprocessing (`SR-01`), and resource service filtering
+(`SR-11`..`SR-15`) remains owned by Members 1, 2, and 4 respectively and is
+independently verified fail-closed by `src/triage/safety/`.
 
 ## 2. Safety Principles
 
@@ -173,3 +180,66 @@ invariants). A safety failure is any violation observed in executed test cases.
 Report failures as `count / total checks` with the rule IDs and case IDs. Do not
 report zero failures before running the tests; do not describe the simulation as
 clinically safe.
+
+## 12. Rule-to-Code and Test Mapping (M3-10 / M3-11)
+
+| Rule | Status | Code location | Offline test(s) |
+|---|---|---|---|
+| SR-01 | COMPLETE | `src/triage/safety/rules.py` (`check_sr01_input_limits`, `enforce_sr01_input_limits`, `DeterministicSafetyValidator`) | `tests/unit/test_safety.py::test_sr01_input_limits_positive_and_negative`, `test_deterministic_safety_validator_end_to_end_and_fail_closed` |
+| SR-02 | COMPLETE | `src/triage/safety/rules.py` (`check_sr02_extraction_schema`), `src/triage/agent/orchestrator.py` | `tests/unit/test_safety.py::test_sr02_extraction_schema_positive_and_negative` |
+| SR-03 | COMPLETE | `src/triage/safety/rules.py` (`check_sr03_age_bounds`) | `tests/unit/test_safety.py::test_sr03_age_bounds_positive_and_negative` |
+| SR-04 | COMPLETE | `src/triage/safety/rules.py` (`check_sr04_unknown_preserved`), `src/triage/safety/escalation.py` (`evaluate_escalation`) | `tests/unit/test_safety.py::test_sr04_unknown_fields_preserved_positive_and_negative`, `test_missing_data_never_lowers_escalation_urgency` |
+| SR-05 | COMPLETE | `src/triage/safety/rules.py` (`check_sr05_location_node`), `src/triage/agent/orchestrator.py` | `tests/unit/test_safety.py::test_sr05_location_node_positive_and_negative` |
+| SR-06 | **PARTIAL** | `src/triage/safety/rules.py` (`check_sr06_field_conflicts`, `_check_structured_field_contradictions`) | `tests/unit/test_safety.py::test_sr06_field_conflicts_positive_and_negative`, `test_sr06_structured_contradictions_negation_and_uncertainty` |
+| SR-07 | COMPLETE | `src/triage/safety/rules.py` (`check_sr07_citations`) | `tests/unit/test_safety.py::test_sr07_citations_positive_and_negative` |
+| SR-08 | COMPLETE | `src/triage/safety/rules.py` (`check_sr08_resource_and_route_grounding`, `load_graph_node_ids`) | `tests/unit/test_safety.py::test_sr08_resource_and_route_grounding_positive_and_negative` |
+| SR-09 | COMPLETE | `src/triage/safety/rules.py` (`check_sr09_untrusted_data_injection`), `src/triage/agent/prompts.py` | `tests/unit/test_safety.py::test_sr09_untrusted_data_injection_positive_and_negative`, `tests/integration/test_audit_integration.py::test_tool_failure_and_injection_audit_fail_closed_in_sqlite` |
+| SR-10 | COMPLETE | `src/triage/safety/rules.py` (`check_sr10_no_diagnosis_or_treatment`, `ALLOWED_SYMPTOM_CODES`, `ALLOWED_FLAG_CODES`, `compose_template_summary`) | `tests/unit/test_safety.py::test_sr10_no_diagnosis_or_treatment_positive_and_negative`, `tests/integration/test_audit_integration.py::test_orchestrator_blocks_and_omits_unknown_symptoms_and_node_from_summary` |
+| SR-11 | COMPLETE | `src/triage/safety/rules.py` (`check_sr11_ambulance_availability`) | `tests/unit/test_safety.py::test_sr11_ambulance_availability_positive_and_negative` |
+| SR-12 | COMPLETE | `src/triage/safety/rules.py` (`check_sr12_route_reachability`) | `tests/unit/test_safety.py::test_sr12_route_reachability_positive_and_negative` |
+| SR-13 | COMPLETE | `src/triage/safety/rules.py` (`check_sr13_hospital_eligibility`) | `tests/unit/test_safety.py::test_sr13_hospital_eligibility_property_sweep` |
+| SR-14 | COMPLETE | `src/triage/safety/rules.py` (`check_sr14_exclusion_reasons`) | `tests/unit/test_safety.py::test_sr14_exclusion_reasons_positive_and_negative` |
+| SR-15 | COMPLETE | `src/triage/safety/rules.py` (`check_sr15_no_eligible_substitution`) | `tests/unit/test_safety.py::test_sr15_no_eligible_substitution_positive_and_negative` |
+| SR-16 | COMPLETE | `src/triage/safety/rules.py` (`derive_required_facilities`, `check_sr16_deterministic_required_facilities`) | `tests/unit/test_safety.py::test_sr16_deterministic_required_facilities_positive_and_negative` |
+| SR-17 | **NOT COMPLETE** (M1 wiring pending) | `src/triage/safety/review.py` (`validate_case_transition`, `validate_review_decision`, `GuardedReviewRepository`) | `tests/unit/test_safety.py::test_sr17_and_sr18_review_gate_and_state_machine`, `tests/integration/test_audit_integration.py::test_guarded_repositories_enforce_redaction_and_human_only_review_e2e` |
+| SR-18 | COMPLETE | `src/triage/safety/review.py` (`validate_case_transition`, `validate_review_decision`), `src/triage/agent/orchestrator.py` | `tests/unit/test_safety.py::test_sr17_and_sr18_review_gate_and_state_machine`, `tests/integration/test_audit_integration.py::test_text_case_sqlite_audit_ordering_review_and_append_only` |
+| SR-19 | **NOT COMPLETE** (M1 wiring pending) | `src/triage/safety/review.py` (`check_sr19_audit_completeness`, `redact_audit_payload`, `GuardedAuditRepository`), `src/triage/agent/orchestrator.py` | `tests/unit/test_safety.py::test_sr19_audit_completeness_ordering_and_redaction`, `tests/integration/test_audit_integration.py` |
+| SR-20 | COMPLETE | `src/triage/safety/review.py` (`check_sr20_audit_append_only`, `GuardedAuditRepository`) | `tests/unit/test_safety.py::test_sr20_audit_append_only_positive_and_negative`, `tests/integration/test_audit_integration.py::test_text_case_sqlite_audit_ordering_review_and_append_only` |
+| SR-21 | COMPLETE | `src/triage/safety/rules.py` (`check_sr21_human_review_gate`), `src/triage/safety/escalation.py`, `src/triage/agent/orchestrator.py` | `tests/unit/test_safety.py::test_sr21_human_review_gate_positive_and_negative`, `test_missing_data_never_lowers_escalation_urgency` |
+
+### Documented Limitations
+
+- **SR-08 and SR-10 (fail-closed closed-set & exact structural enforcement):**
+  `reported_symptoms` must belong to the closed vocabulary `ALLOWED_SYMPTOM_CODES`
+  (`docs/10_NLP_EXTRACTION.md`), `flags` must belong to the closed set
+  `ALLOWED_FLAG_CODES`, `location_node_id` must belong to known graph node IDs
+  (`valid_graph_node_ids`), ambulance/hospital fields must exactly match tool
+  results (`tool_ambulance`, `tool_hospitals`), and citations must verbatim match
+  `retrieved_chunks` including text. If any required verification context
+  (`valid_graph_node_ids`, `tool_ambulance`, `tool_hospitals`, `retrieved_chunks`)
+  is missing when a field needs verifying, validation fails closed (`blocked=True`).
+  Unknown or unapproved values never appear in any composed summary.
+- **SR-06 (`PARTIAL` — synonym-based conflict detection is incomplete):**
+  `check_sr06_field_conflicts` performs deterministic structured contradiction
+  checks on `PatientFields` and cross-source fields, plus clause-level
+  negation-aware parsing in English, Bangla, and Banglish. Synonym-based free-text
+  conflict detection is inherently incomplete and cannot catch every idiom, regional
+  phrasing, sarcasm, or multi-sentence coreference. Consequently, SR-06 is marked
+  **PARTIAL**; unrecognized or uncertain statements emit `unparsed_statement` or
+  `uncertain_statement`, force human escalation (`ELEVATED_REVIEW` or higher), and
+  never lower priority.
+- **SR-17 and SR-19 (Member 1 storage/API integration pending):**
+  Member 3 provides `GuardedReviewRepository` and `GuardedAuditRepository` in
+  `src/triage/safety/review.py` and enforces redaction + fail-closed audit writes
+  across `TriageOrchestrator` and `ToolRegistry`. Direct calls to Member 1's
+  `SQLiteReviewRepository.record_decision` (`src/triage/storage/repository.py`),
+  `append_audit_event` (`src/triage/storage/audit.py`), and
+  `EmergencyService._record_failure` (`src/triage/api/services.py`) still bypass
+  these helpers until Member 1 wires them in.
+- `EscalationPriority` in `escalation.py` is strictly an academic review-queue
+  priority (never a clinical triage level), and `escalation_confidence_threshold` is
+  an optional policy parameter (disabled when `None`), not a calibrated clinical
+  probability.
+- Catalog-backed checks in `SR-11`, `SR-13`, and `SR-15` validate against injected
+  resource snapshots; live resource filtering in `src/triage/resources/` belongs to
+  Member 4.
