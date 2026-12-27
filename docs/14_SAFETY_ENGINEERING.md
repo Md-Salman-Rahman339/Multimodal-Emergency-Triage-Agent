@@ -7,19 +7,31 @@ or incomplete cases cannot be auto-approved, the LLM cannot override facts, and 
 decision is auditable. Owner: Member 3, with Member 1 for storage/API enforcement,
 Member 2 for input validation, and Member 4 for tool invariants.
 
-Current status: **Implemented (M3-10 / M3-11).** Deterministic rules `SR-01`..`SR-21`,
-monotonic escalation policy, human review state-machine guards, and audit integrity
-checks live in `src/triage/safety/` (`rules.py`, `escalation.py`, `review.py`) and
-are integrated into `TriageOrchestrator` (`src/triage/agent/orchestrator.py`). Boundary
-enforcement for HTTP uploads (`SR-01`), SQLite persistence/review (`SR-17`, `SR-18`,
-`SR-20`), ASR duration preprocessing (`SR-01`), and resource service filtering
-(`SR-11`..`SR-15`) remains owned by Members 1, 2, and 4 respectively and is
-independently verified fail-closed by `src/triage/safety/`.
+Current status: **Partially complete (M3-10 / M3-11).** Deterministic rules
+`SR-01`..`SR-21`, monotonic escalation policy, human review state-machine guards,
+audit integrity checks, and injectable wrappers (`GuardedAuditRepository`,
+`GuardedReviewRepository`) live in `src/triage/safety/` (`rules.py`,
+`escalation.py`, `review.py`). `DeterministicSafetyValidator` and
+`GuardedAuditRepository` are wired into `TriageOrchestrator`
+(`src/triage/agent/orchestrator.py`) and `ToolRegistry`
+(`src/triage/agent/tools.py`). `GuardedReviewRepository` and the state-machine
+review helpers are provided for injection and tested in integration tests, but are
+**not** wired into `TriageOrchestrator`, `ToolRegistry`, `EmergencyService`, or the
+default FastAPI review routes. **Known gaps:** `SR-06` is **PARTIAL**
+(synonym/negation text matching cannot cover all phrases; unrecognized or uncertain
+statements force escalation), and `SR-17` / `SR-19` are **not enforced end-to-end**
+because Member 1's `src/triage/storage/repository.py`, `src/triage/storage/audit.py`,
+and `src/triage/api/services.py` bypass Member 3's helpers when called directly or
+via default `create_app()`. Boundary enforcement for HTTP uploads (`SR-01`), ASR
+duration preprocessing (`SR-01`), and live resource filtering (`SR-11`..`SR-15`)
+belongs to Members 1, 2, and 4 respectively.
 
 ## 2. Safety Principles
 
-1. **Simulation only:** every UI page and API response carries the academic-simulation
-   disclaimer; no diagnosis, no treatment, no real dispatch.
+1. **Simulation only:** every UI page, recommendation draft, and applicable
+   case/review API response carries the academic-simulation disclaimer (minimal
+   operational endpoints such as `HealthResponse` return status fields only); no
+   diagnosis, no treatment, no real dispatch.
 2. **Human approval required:** no case reaches `approved` without an explicit
    operator decision; the system never calls approve for itself.
 3. **LLM has no authority:** the LLM cannot set route costs, availability,
@@ -97,7 +109,11 @@ this academic scope. Escalation flags are shown to the operator with reasons.
 
 ## 5. Human Review Gate
 
-State machine (enforced in service layer, see [07_DATABASE_DESIGN.md](07_DATABASE_DESIGN.md)):
+State machine (target design; Member 1's `SQLiteCaseRepository` /
+`SQLiteReviewRepository` enforce status transitions and single-review uniqueness,
+while Member 3's `GuardedReviewRepository` / `validate_review_decision` human-only
+reviewer guard is provided for injection and **not yet wired** into the default
+API/service routes — see §1 and §12):
 
 ```text
 received -> processing -> pending_review -> approved | rejected
@@ -209,16 +225,33 @@ clinically safe.
 
 ### Documented Limitations
 
+- **SR-01 on direct `validate()` vs `TriageOrchestrator`:**
+  In `DeterministicSafetyValidator._evaluate_all`, `SR-01`
+  (`check_sr01_input_limits`) is skipped when `context is None` (e.g., direct
+  3-argument `validate()` calls). On the real `TriageOrchestrator` path with the
+  default `DeterministicSafetyValidator`, `retrieved_chunks` and
+  `valid_graph_node_ids` are always supplied so `SafetyContext` is never `None`
+  and `SR-01` runs for `source_text` (when non-`None`) and `asr_duration_sec`
+  (when non-`None` during `process()`). Remaining caveats: raw audio byte-size,
+  filename, and MIME checks happen in Member 1's `EmergencyService.submit_audio`
+  (not inside `TriageOrchestrator`); a text case with `raw_text=None` skips the
+  `SR-01` text check (caught instead by `extraction_empty_input` +
+  `URGENT_REVIEW`); `recompute()` does not re-pass `asr_duration_sec`; and
+  `make_validate_safety_tool` constructs `SafetyContext` with its default
+  `max_audio_seconds=120`, which overrides a custom `max_audio_seconds` passed to
+  `TriageOrchestrator`.
 - **SR-08 and SR-10 (fail-closed closed-set & exact structural enforcement):**
   `reported_symptoms` must belong to the closed vocabulary `ALLOWED_SYMPTOM_CODES`
   (`docs/10_NLP_EXTRACTION.md`), `flags` must belong to the closed set
   `ALLOWED_FLAG_CODES`, `location_node_id` must belong to known graph node IDs
   (`valid_graph_node_ids`), ambulance/hospital fields must exactly match tool
   results (`tool_ambulance`, `tool_hospitals`), and citations must verbatim match
-  `retrieved_chunks` including text. If any required verification context
+  `retrieved_chunks` including text. Missing verification context
   (`valid_graph_node_ids`, `tool_ambulance`, `tool_hospitals`, `retrieved_chunks`)
-  is missing when a field needs verifying, validation fails closed (`blocked=True`).
-  Unknown or unapproved values never appear in any composed summary.
+  blocks (`blocked=True`) **when the corresponding field is present in the draft
+  and needs verifying** (e.g., missing `tool_ambulance` blocks when
+  `draft.ambulance` is not `None`). Unknown or unapproved values never appear in
+  any composed summary.
 - **SR-06 (`PARTIAL` — synonym-based conflict detection is incomplete):**
   `check_sr06_field_conflicts` performs deterministic structured contradiction
   checks on `PatientFields` and cross-source fields, plus clause-level
@@ -231,7 +264,15 @@ clinically safe.
 - **SR-17 and SR-19 (Member 1 storage/API integration pending):**
   Member 3 provides `GuardedReviewRepository` and `GuardedAuditRepository` in
   `src/triage/safety/review.py` and enforces redaction + fail-closed audit writes
-  across `TriageOrchestrator` and `ToolRegistry`. Direct calls to Member 1's
+  across `TriageOrchestrator` and `ToolRegistry` (`TriageError` subclasses raised
+  by the audit store propagate unchanged; other exceptions are wrapped in
+  `ServiceUnavailableError`). `TriageOrchestrator` emits `asr_completed`,
+  `fields_extracted`, and `recommendation_created` **before** persisting the
+  corresponding case/recommendation updates so a failing audit write never leaves
+  an unaudited recommendation or `pending_review` state; however, because Member
+  1's SQLite repositories commit in separate transactions, true single-transaction
+  atomicity requires a combined transactional helper in Member 1's
+  `src/triage/storage/repository.py`. Direct calls to Member 1's
   `SQLiteReviewRepository.record_decision` (`src/triage/storage/repository.py`),
   `append_audit_event` (`src/triage/storage/audit.py`), and
   `EmergencyService._record_failure` (`src/triage/api/services.py`) still bypass

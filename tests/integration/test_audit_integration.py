@@ -28,7 +28,11 @@ from triage.core.enums import (
     ReviewDecision,
     VehicleType,
 )
-from triage.core.exceptions import ConflictError, ServiceUnavailableError
+from triage.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 from triage.core.models import (
     AmbulanceInfo,
     AmbulanceRecommendation,
@@ -665,3 +669,272 @@ def test_orchestrator_blocks_and_omits_unknown_symptoms_and_node_from_summary() 
     assert "invented_node_xyz" not in result.draft.summary
     assert "give_aspirin_300mg" not in result.draft.summary
     assert "Give 500mg aspirin" not in result.draft.summary
+
+
+class _FailOnNthAuditRepo:
+    """Delegate to a real SQLiteAuditRepository, failing on the Nth append call."""
+
+    def __init__(
+        self,
+        inner: SQLiteAuditRepository,
+        *,
+        fail_on_call: int,
+        error: Exception | None = None,
+    ) -> None:
+        self._inner = inner
+        self._fail_on_call = fail_on_call
+        self._error = error or RuntimeError(
+            f"Simulated audit failure on call #{fail_on_call}"
+        )
+        self.calls: list[str] = []
+
+    def append(self, event: AuditEvent) -> str:
+        self.calls.append(event.event_type)
+        if len(self.calls) == self._fail_on_call:
+            raise self._error
+        return self._inner.append(event)
+
+    def list_for_case(self, case_id: str) -> list[AuditEvent]:
+        return self._inner.list_for_case(case_id)
+
+
+def test_every_audit_append_failure_leaves_no_unaudited_recommendation_text(
+    tmp_path: Path,
+) -> None:
+    """Failing any audit append (1st through final recommendation_created) persists
+    no unaudited recommendation and never transitions the case to pending_review."""
+    amb_cat, hosp_cat = _catalogs()
+    retriever = _real_retriever()
+    fields = PatientFields(
+        location_text="Mirpur 10",
+        location_node_id="mirpur_10",
+        reported_symptoms=["chest_pain"],
+        age_years=55,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+
+    # First measure the baseline ordered event sequence on a healthy run.
+    base_dir = tmp_path / "base"
+    base_dir.mkdir(exist_ok=True)
+    base_cases, base_audit, base_recs, _ = _make_sqlite_repos(base_dir)
+    now = _utc_now()
+    base_case = CaseRecord(
+        case_id="case-text-base",
+        input_type=InputType.TEXT,
+        status=CaseStatus.RECEIVED,
+        raw_text="Mirpur 10 chest pain age 55 conscious breathing normal",
+        created_at=now,
+        updated_at=now,
+    )
+    base_cases.create(base_case)
+    base_orch = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=retriever,
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        case_repo=base_cases,
+        audit_repo=base_audit,
+        recommendation_repo=base_recs,
+        valid_graph_node_ids={"mirpur_10", "mohakhali"},
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
+    )
+    base_orch.process(base_case)
+    baseline_types = [
+        ev.event_type for ev in base_audit.list_for_case(base_case.case_id)
+    ]
+    assert baseline_types[0] == "case_received"
+    assert baseline_types[-1] == "recommendation_created"
+
+    # Now fail each append index 1..N in turn, including the final append.
+    for fail_idx, expected_failed_event in enumerate(baseline_types, start=1):
+        sub_dir = tmp_path / f"text_fail_{fail_idx}"
+        sub_dir.mkdir()
+        cases, raw_audit, recs, _ = _make_sqlite_repos(sub_dir)
+        failing_audit = _FailOnNthAuditRepo(raw_audit, fail_on_call=fail_idx)
+        case = CaseRecord(
+            case_id=f"case-text-fail-{fail_idx}",
+            input_type=InputType.TEXT,
+            status=CaseStatus.RECEIVED,
+            raw_text="Mirpur 10 chest pain age 55 conscious breathing normal",
+            created_at=_utc_now(),
+            updated_at=_utc_now(),
+        )
+        cases.create(case)
+        orch = TriageOrchestrator(
+            extractor=_FakeExtractor(fields),
+            retriever=retriever,
+            ambulance_service=_FakeAmbulanceService(),
+            hospital_service=_FakeHospitalService(),
+            case_repo=cases,
+            audit_repo=failing_audit,
+            recommendation_repo=recs,
+            valid_graph_node_ids={"mirpur_10", "mohakhali"},
+            ambulance_catalog=amb_cat,
+            hospital_catalog=hosp_cat,
+        )
+        with pytest.raises(ServiceUnavailableError, match="Audit log write failed"):
+            orch.process(case)
+
+        assert failing_audit.calls[-1] == expected_failed_event
+        persisted_events = raw_audit.list_for_case(case.case_id)
+        assert [ev.event_type for ev in persisted_events] == baseline_types[
+            : fail_idx - 1
+        ]
+        # Critical invariant: no unaudited recommendation, never pending_review.
+        assert recs.get_latest_for_case(case.case_id) is None
+        stored = cases.get(case.case_id)
+        assert stored is not None
+        assert stored.status not in {CaseStatus.PENDING_REVIEW, CaseStatus.APPROVED}
+        if fail_idx == 1:
+            assert stored.status is CaseStatus.RECEIVED
+            assert stored.patient_fields is None
+        else:
+            assert stored.status is CaseStatus.PROCESSING
+        if expected_failed_event == "fields_extracted":
+            assert stored.patient_fields is None
+
+
+def test_every_audit_append_failure_leaves_no_unaudited_recommendation_audio(
+    tmp_path: Path,
+) -> None:
+    """Failing any audit append on an audio case (including asr_completed and
+    final recommendation_created) persists no unaudited transcript/fields/draft."""
+    amb_cat, hosp_cat = _catalogs()
+    retriever = _real_retriever()
+    transcript = TranscriptResult(
+        text="Mirpur 10 burn injury, conscious.",
+        language="bn",
+        language_probability=0.92,
+        duration_sec=14.0,
+        runtime_ms=55.0,
+        model_name="fake-whisper",
+        status="ok",
+    )
+    fields = PatientFields(
+        location_text="Mirpur 10",
+        location_node_id="mirpur_10",
+        reported_symptoms=["burn"],
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+
+    base_dir = tmp_path / "audio_base"
+    base_dir.mkdir()
+    base_cases, base_audit, base_recs, _ = _make_sqlite_repos(base_dir)
+    base_case = CaseRecord(
+        case_id="case-audio-base",
+        input_type=InputType.AUDIO,
+        status=CaseStatus.RECEIVED,
+        audio_ref="synthetic/sample.wav",
+        created_at=_utc_now(),
+        updated_at=_utc_now(),
+    )
+    base_cases.create(base_case)
+    base_orch = TriageOrchestrator(
+        asr_adapter=_FakeASR(transcript),
+        extractor=_FakeExtractor(fields),
+        retriever=retriever,
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        case_repo=base_cases,
+        audit_repo=base_audit,
+        recommendation_repo=base_recs,
+        valid_graph_node_ids={"mirpur_10", "mohakhali"},
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
+    )
+    base_orch.process(base_case)
+    baseline_types = [
+        ev.event_type for ev in base_audit.list_for_case(base_case.case_id)
+    ]
+    assert "asr_completed" in baseline_types
+    assert baseline_types[-1] == "recommendation_created"
+
+    for fail_idx, expected_failed_event in enumerate(baseline_types, start=1):
+        sub_dir = tmp_path / f"audio_fail_{fail_idx}"
+        sub_dir.mkdir()
+        cases, raw_audit, recs, _ = _make_sqlite_repos(sub_dir)
+        failing_audit = _FailOnNthAuditRepo(raw_audit, fail_on_call=fail_idx)
+        case = CaseRecord(
+            case_id=f"case-audio-fail-{fail_idx}",
+            input_type=InputType.AUDIO,
+            status=CaseStatus.RECEIVED,
+            audio_ref="synthetic/sample.wav",
+            created_at=_utc_now(),
+            updated_at=_utc_now(),
+        )
+        cases.create(case)
+        orch = TriageOrchestrator(
+            asr_adapter=_FakeASR(transcript),
+            extractor=_FakeExtractor(fields),
+            retriever=retriever,
+            ambulance_service=_FakeAmbulanceService(),
+            hospital_service=_FakeHospitalService(),
+            case_repo=cases,
+            audit_repo=failing_audit,
+            recommendation_repo=recs,
+            valid_graph_node_ids={"mirpur_10", "mohakhali"},
+            ambulance_catalog=amb_cat,
+            hospital_catalog=hosp_cat,
+        )
+        with pytest.raises(ServiceUnavailableError, match="Audit log write failed"):
+            orch.process(case)
+
+        assert failing_audit.calls[-1] == expected_failed_event
+        assert recs.get_latest_for_case(case.case_id) is None
+        stored = cases.get(case.case_id)
+        assert stored is not None
+        assert stored.status not in {CaseStatus.PENDING_REVIEW, CaseStatus.APPROVED}
+        if expected_failed_event == "asr_completed":
+            assert stored.transcript is None
+        if expected_failed_event == "fields_extracted":
+            assert stored.patient_fields is None
+
+
+def test_audit_failure_exception_types_propagate_triage_error_and_wrap_others(
+    tmp_path: Path,
+) -> None:
+    """TriageError subclasses from the audit store propagate unchanged, while
+    non-TriageError exceptions are wrapped in ServiceUnavailableError."""
+    cases, raw_audit, recs, _ = _make_sqlite_repos(tmp_path)
+    case = CaseRecord(
+        case_id=f"case-exc-{uuid4().hex[:8]}",
+        input_type=InputType.TEXT,
+        status=CaseStatus.RECEIVED,
+        raw_text="Mirpur 10 chest pain",
+        created_at=_utc_now(),
+        updated_at=_utc_now(),
+    )
+    cases.create(case)
+
+    # 1. Domain TriageError (ConflictError) on final audit append propagates unchanged.
+    conflict_audit = _FailOnNthAuditRepo(
+        raw_audit,
+        fail_on_call=1,
+        error=ConflictError("Duplicate audit_id"),
+    )
+    orch = TriageOrchestrator(
+        extractor=_FakeExtractor(PatientFields(location_node_id="mirpur_10")),
+        retriever=_real_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        case_repo=cases,
+        audit_repo=conflict_audit,
+        recommendation_repo=recs,
+    )
+    with pytest.raises(ConflictError, match="Duplicate audit_id"):
+        orch.process(case)
+    assert recs.get_latest_for_case(case.case_id) is None
+
+    # 2. ToolRegistry also propagates TriageError subclasses unchanged.
+    not_found_audit = _FailOnNthAuditRepo(
+        raw_audit,
+        fail_on_call=1,
+        error=NotFoundError("Case not found for audit"),
+    )
+    reg = ToolRegistry(audit_repo=not_found_audit)
+    reg.register(make_extract_fields_tool(_FakeExtractor()))
+    with pytest.raises(NotFoundError, match="Case not found for audit"):
+        reg.run(ToolName.EXTRACT_FIELDS, {"text": "   "}, case_id=case.case_id)

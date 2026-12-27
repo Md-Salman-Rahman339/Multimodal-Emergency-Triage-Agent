@@ -4,19 +4,25 @@
 
 Coordinate extraction, retrieval, routing and recommendation tools through a bounded
 orchestration layer that produces a structured recommendation draft for human review.
-Owner: Member 3. Current status: **Planned** (`src/triage/agent/` contains only a
-package placeholder).
+Owner: Member 3. Current status: **Implemented and offline-tested (M3-07 to M3-09,
+integrated with M3-10/M3-11 safety and audit).** Modules live in `src/triage/agent/`
+(`schemas.py`, `tools.py`, `prompts.py`, `orchestrator.py`), verified by 25 unit
+tests (`tests/unit/test_agent.py`) and 9 SQLite audit integration tests
+(`tests/integration/test_audit_integration.py`). Free-form LLM text is disabled in
+the product pipeline.
 
 ## 2. Core Rule
 
 The agent orchestrates; it does not decide facts.
 
-- The LLM may extract text fields from caller input and compose explanations from
-  validated tool results.
-- The LLM must never compute route costs, availability, eligibility, or safety
-  outcomes, and must never select an ID that a tool did not return.
-- Tool inputs are validated by Pydantic before execution.
-- Every important outcome requires human review, regardless of model confidence.
+- In the product pipeline (`TriageOrchestrator`), **LLM free text is disabled**;
+  summaries are always generated deterministically by `compose_template_summary`.
+- The LLM must never compute route costs, availability, eligibility, safety
+  outcomes, or review state, and must never select an ID that a tool did not return.
+- Tool inputs and outputs are strictly re-validated by Pydantic (including existing
+  `BaseModel` / `model_construct` instances) before and after execution.
+- Every recommendation requires human review (`requires_human_review=True`,
+  `status=pending_review`), regardless of what an injected safety validator returns.
 
 ## 3. Components
 
@@ -25,7 +31,7 @@ src/triage/agent/
     __init__.py
     schemas.py      # ToolName, ToolCall, ToolResult models
     tools.py        # ToolRegistry and concrete tool wrappers
-    orchestrator.py # run(case/context) -> RecommendationDraft
+    orchestrator.py # process(case: CaseRecord) / recompute(case_id: str) -> OrchestrationResult
     prompts.py      # system/user prompt templates for composition
 ```
 
@@ -40,9 +46,13 @@ class Tool(Protocol):
     def run(self, args: BaseModel) -> BaseModel: ...
 ```
 
-`ToolRegistry` maps allowlisted names to tools, validates args against
-`input_model`, runs with timeout/exception capture, validates output, logs an audit
-event, and returns a typed failure instead of raising into the LLM.
+`ToolRegistry` maps the 8 allowlisted `ToolName` values to `FunctionTool`
+wrappers, handles any malformed non-dict argument (`list`, `str`, `int`, `None`,
+etc.) without raising, dumps and re-validates existing Pydantic instances (blocking
+`model_construct` bypasses) on both inputs and outputs, enforces optional timeouts,
+captures tool exceptions into typed `ToolResult` failures, and writes redacted audit
+error events through `GuardedAuditRepository` (failing closed if audit persistence
+fails).
 
 ### 3.2 Allowlisted tools
 
@@ -50,17 +60,29 @@ event, and returns a typed failure instead of raising into the LLM.
 |---|---|---|---|
 | `transcribe_audio` | `audio_ref`, `language="bn"` | `TranscriptResult` | M2 |
 | `extract_fields` | `text` | `PatientFields` | M2 |
-| `retrieve_protocols` | `query`, `top_k` | `list[RetrievedChunk]` | M3 |
-| `find_available_ambulances` | `origin_node_id` | `AmbulanceState` (selected, route, excluded) | M4 |
+| `retrieve_protocols` | `query`, `top_k` | `RetrieveProtocolsOutput` (`chunks: list[RetrievedChunk]`) | M3 |
+| `find_available_ambulances` | `origin_node_id` | `AmbulanceRecommendation` (selected, route, excluded) | M4 |
 | `comparison_route` | `origin_node_id`, `destination_node_id` | `{astar: RouteResult, dijkstra: RouteResult}` | M4 |
 | `recommend_hospitals` | `origin_node_id`, `required_facilities`? | `HospitalRecommendation` (ranked, excluded) | M4 |
 | `validate_safety` | draft + tool results | `SafetyResult` | M3 |
 | `record_audit` | `AuditEvent` | `audit_id` | M1 storage |
 
-Only `transcribe_audio` and `extract_fields` are optional based on input type;
-`retrieve_protocols`, resource tools and `validate_safety` always run before a draft
-is created. `required_facilities` must come from deterministic rules, not from the
-LLM.
+Execution conditions in `TriageOrchestrator`:
+- `transcribe_audio` runs only for `InputType.AUDIO` cases.
+- `_extract_and_persist_fields` always runs on `process()` (falling back to empty
+  `PatientFields()` with `extraction_empty_input` when text is blank, and calling
+  `extract_fields` when text is non-empty); `recompute()` skips re-extraction if
+  `extraction_method == "operator"`.
+- `find_available_ambulances` and `recommend_hospitals` are conditional: they run
+  only when `location_node_id` is present and in `valid_graph_node_ids`; otherwise
+  routing is skipped and `missing_location` is flagged.
+- `retrieve_protocols` always runs, then `compose_template_summary` creates
+  `initial_draft`, then `validate_safety` validates `initial_draft`, and finally
+  `compose_template_summary` recomposes the final summary replacing any blocked or
+  unverified sections with explicit `"none (...)"` or `"blocked (...)"` lines (and
+  filtering out unknown symptom/flag codes and unverified node IDs).
+  `required_facilities` comes from deterministic rules
+  (`derive_required_facilities`), never from an LLM.
 
 ### 3.3 Orchestration pipeline (deterministic control flow)
 
@@ -77,14 +99,31 @@ it is testable and cannot skip safety:
    - `find_available_ambulances(origin)`; emit `resources_filtered`, `route_computed`.
    - `recommend_hospitals(origin, required_facilities)`; emit events.
    If no location node: no route/resource recommendation; record reason.
-7. Compose recommendation draft:
-   - Structured fields copied from tool results, not regenerated by LLM.
-   - Optional LLM explanation restricted to citing tool results and sources.
-   - Validate LLM explanation (if enabled) has no new resource IDs, numbers, or
-     citations absent from inputs.
-8. `validate_safety(draft, results)`; emit `safety_validated`.
-9. Persist recommendation as `pending_review`; emit `recommendation_created`.
-10. Return draft + review requirement; never approve.
+7. Compose recommendation draft strictly with `compose_template_summary` (from
+   `src/triage/safety/rules.py`):
+   - Structured fields copied from tool results; unknown symptoms, flags, graph
+     node IDs, and unmapped `location_text` are never echoed into the summary.
+   - Free-form LLM explanation text is disabled even if `llm_client` or
+     `allow_llm_explanation=True` is passed. The `llm_explanation_disabled` flag is
+     recorded specifically when `allow_llm_explanation=True` (when `llm_client` is
+     injected with `allow_llm_explanation=False`, the LLM is still never called and
+     the flag is not added).
+8. `validate_safety(draft, retrieved_ids, tool_resource_ids, ...)` via
+   `DeterministicSafetyValidator` (default) passing exact tool results,
+   `retrieved_chunks`, and `valid_graph_node_ids`; unconditionally enforces
+   `requires_review=True`; emit `safety_validated`.
+9. Emit `recommendation_created` with per-run `correlation_id` **before**
+   persisting the `pending_review` recommendation (`recommendation_repo.save`) and
+   transitioning the case to `CaseStatus.PENDING_REVIEW` (`case_repo.set_status`).
+   Likewise, `asr_completed` is emitted before `save_transcript` and
+   `fields_extracted` before `save_fields`, so a failing audit write can never
+   leave an unaudited recommendation or `pending_review` state. (Limitation:
+   because Member 1's SQLite repositories commit in separate transactions, true
+   single-transaction atomicity requires a combined transactional helper in
+   `src/triage/storage/repository.py`.)
+10. Return `OrchestrationResult` with `status=CaseStatus.PENDING_REVIEW`; never
+    approve. All orchestrator audit writes pass through `GuardedAuditRepository`
+    (redacted and fail-closed).
 
 LLM function-calling may be used in a future enhancement, but if used, the model can
 only choose from the allowlist and the orchestrator still enforces steps 5-9.
@@ -147,32 +186,50 @@ short and testable. Example extraction prompt guidelines are in
 | No hospitals eligible | draft says none + exclusion reasons; review |
 | No location node | skip routing; flag `missing_location`; review |
 | Retrieval empty | no citations; flag `no_sources`; review |
-| LLM unavailable | deterministic template; flag `llm_unavailable` |
-| LLM returns invalid JSON | fallback template; flag `llm_output_invalid` |
+| `allow_llm_explanation=True` | LLM is never called; deterministic template used; flag `llm_explanation_disabled` |
+| `llm_client` injected with `allow_llm_explanation=False` | LLM is never called; deterministic template used (no `llm_explanation_disabled` flag) |
+| Audit persistence fails | fail closed (`TriageError` subclasses from the audit store propagate unchanged; other exceptions raise `ServiceUnavailableError`); audit-before-persist ordering prevents persisting an unaudited recommendation or `pending_review` transition (true single-transaction atomicity requires a combined transactional helper in M1's `src/triage/storage/repository.py`) |
 
 Never fall back to invented values. Never let an exception cause an automatic
 "approved" state.
 
-## 7. RAG-Assisted vs LLM-Only Comparison
+## 7. RAG-Assisted vs LLM-Only Comparison (M3-12)
 
-- **Condition A (LLM-only):** ask the LLM to produce the explanation/context without
-  retrieved excerpts.
-- **Condition B (RAG-assisted):** provide retrieved excerpts and require citations.
-- Same input cases, model and generation settings; score using the rubric in
-  [11_RAG_IMPLEMENTATION.md](11_RAG_IMPLEMENTATION.md).
-- Tool results are identical in both conditions so the comparison isolates retrieval
-  grounding. Document this control.
+Implemented strictly outside the product pipeline in
+`src/triage/evaluation/rag_vs_llm_experiment.py` using 15 dev-only tasks
+(`data/protocols/rag_vs_llm_dev_tasks.jsonl`, `review_status="pending_second_member_review"`):
+
+- **Condition A (`llm_only`):** prompts an injected `LLMClientProtocol` with
+  structured tool outputs and `sources=[]`.
+- **Condition B (`rag_assisted`):** same task, `PatientFields`, model, and tool
+  outputs, plus top-K retrieved excerpts from `FAISSRetriever`.
+- **Current status:** real-model results are **`NOT RUN`** (Member 2's
+  `src/triage/llm/` provider adapter is not implemented yet and `.env` has no API
+  key). Offline harness tests pass with `FakeExperimentLLMClient` (`FAKE_DRY_RUN`),
+  and `used_real_model=True` is rejected for fake or missing clients.
 
 ## 8. Evaluation of the Agent
 
-- **Tool-call accuracy:** for a labelled set of expected tool invocations (tool name
-  + argument schema/values), fraction executed as expected.
-- **Invalid tool-call rate:** rejected calls / attempted calls.
-- **Tool failure handling:** pass rate on injected tool failures (must not complete
-  silently or approve).
-- **Safety violations:** count of invariant violations from the safety checklist.
-- **Latency:** measure per stage and total; report p50/p95 with hardware/model info.
-- **Audit completeness:** required events present in order for each case.
+Implemented in `src/triage/evaluation/agent_metrics.py` (tested in
+`tests/evaluation/test_agent_metrics.py`):
+
+- **Tool-call accuracy (`compute_tool_call_accuracy`):** order-preserving
+  subsequence match of expected tool calls (name + expected arg subset) against
+  successful actual calls; reversed calls cannot score `1.0`.
+- **Invalid tool-call rate (`compute_invalid_tool_call_rate`):** rejected invalid
+  calls / attempted calls, broken down by error code.
+- **Tool failure handling (`compute_tool_failure_handling_rate`):** injected failure
+  cases ending safely in review (not approval) with audited errors / total injected.
+- **Safety violations (`compute_safety_violation_report`):** violations / total
+  checks with per-rule counts and `(rule_id, case_id)` pairs.
+- **Latency (`compute_latency_percentiles`):** mean, p50, and p95 in ms (linear
+  interpolation) with explicit `None` on empty input.
+- **Audit completeness (`compute_audit_completeness_rate`):** fraction of cases
+  passing SR-19 ordered, redacted audit checks.
+- **Human review gate (`compute_human_review_gate_report`):** unauthorized approval
+  attempts succeeded and duplicate/conflicting reviews rejected.
+- **Rubric agreement (`compute_human_rubric_agreement`):** exact agreement and
+  Cohen's kappa for dual human scoring (pending real-model run).
 
 ## 9. Testing Plan
 

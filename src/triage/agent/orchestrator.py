@@ -12,6 +12,14 @@ Follows ``docs/13_AI_AGENT_DESIGN.md`` and ``docs/INTERFACE_AGREEMENT.md`` secti
   ``llm_client`` is injected.
 - Always returns ``CaseStatus.PENDING_REVIEW`` with ``requires_human_review=True``
   and ``safety.requires_review=True``; never approves or rejects.
+- **Audit-before-persist ordering & atomicity limitation:** Every audit event
+  (including ``asr_completed``, ``fields_extracted``, and
+  ``recommendation_created``) is appended *before* the corresponding case or
+  recommendation mutation is persisted so a failing audit write can never leave
+  an unaudited recommendation or ``pending_review`` transition. Because Member
+  1's SQLite repositories commit in separate transactions, true single-transaction
+  atomicity requires a combined transactional helper in
+  ``src/triage/storage/repository.py``.
 """
 
 from __future__ import annotations
@@ -592,11 +600,14 @@ class TriageOrchestrator:
             correlation_id=correlation_id,
         )
 
-        # Step 8: persist recommendation as pending_review (never approved)
+        # Step 8: emit recommendation_created BEFORE persisting recommendation or
+        # pending_review status so a failing audit write can never leave an
+        # unaudited recommendation or pending_review transition. (True single-
+        # transaction atomicity across audit_logs, recommendations, and
+        # emergency_cases requires a transactional helper in M1's storage layer.)
         recommendation_id = str(uuid4())
         now = _utc_now()
-        if transition_to_pending and self._case_repo is not None:
-            self._case_repo.set_status(case_id, CaseStatus.PENDING_REVIEW)
+        recommendation: Recommendation | None = None
         if self._recommendation_repo is not None:
             selected_hosp_id = (
                 hospitals.ranked[0].hospital_id
@@ -622,7 +633,6 @@ class TriageOrchestrator:
                 created_at=now,
                 updated_at=now,
             )
-            self._recommendation_repo.save(recommendation)
 
         self._emit_audit(
             events,
@@ -637,6 +647,11 @@ class TriageOrchestrator:
             },
             correlation_id=correlation_id,
         )
+
+        if recommendation is not None and self._recommendation_repo is not None:
+            self._recommendation_repo.save(recommendation)
+        if transition_to_pending and self._case_repo is not None:
+            self._case_repo.set_status(case_id, CaseStatus.PENDING_REVIEW)
 
         all_events = (
             self._audit_repo.list_for_case(case_id)
@@ -704,18 +719,6 @@ class TriageOrchestrator:
                     text_for_extraction = transcript.text.strip() or None
                     if transcript.status != "ok" or text_for_extraction is None:
                         flags.append("asr_empty_or_error")
-                    if self._case_repo is not None:
-                        self._case_repo.save_transcript(
-                            case.case_id,
-                            transcript.text,
-                            {
-                                "model_name": transcript.model_name,
-                                "language": transcript.language,
-                                "duration_sec": transcript.duration_sec,
-                                "runtime_ms": transcript.runtime_ms,
-                                "status": transcript.status,
-                            },
-                        )
                     self._emit_audit(
                         events,
                         case_id=case.case_id,
@@ -729,6 +732,18 @@ class TriageOrchestrator:
                         },
                         correlation_id=correlation_id,
                     )
+                    if self._case_repo is not None:
+                        self._case_repo.save_transcript(
+                            case.case_id,
+                            transcript.text,
+                            {
+                                "model_name": transcript.model_name,
+                                "language": transcript.language,
+                                "duration_sec": transcript.duration_sec,
+                                "runtime_ms": transcript.runtime_ms,
+                                "status": transcript.status,
+                            },
+                        )
                 else:
                     flags.append("asr_failed")
                     asr_status = "error"
@@ -805,8 +820,6 @@ class TriageOrchestrator:
                         correlation_id=correlation_id,
                     )
 
-        if self._case_repo is not None:
-            self._case_repo.save_fields(case_id, fields, fields.extraction_method)
         self._emit_audit(
             events,
             case_id=case_id,
@@ -820,6 +833,8 @@ class TriageOrchestrator:
             },
             correlation_id=correlation_id,
         )
+        if self._case_repo is not None:
+            self._case_repo.save_fields(case_id, fields, fields.extraction_method)
         return fields
 
     def recompute(self, case_id: str) -> OrchestrationResult:
