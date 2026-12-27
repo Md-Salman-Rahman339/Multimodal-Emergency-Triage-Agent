@@ -6,9 +6,13 @@ Given emergency context (fields and/or transcript), retrieve the most relevant
 passages from the approved protocol corpus, with source metadata suitable for display
 and evaluation. Owner: Member 3.
 
-Current status: **Planned.** `src/triage/rag/` is a package placeholder;
-`scripts/build_index.py` is a TODO stub. `sentence-transformers`, `faiss-cpu` and
-`numpy` are declared dependencies.
+Current status: **Implemented and offline-tested (M3-01 to M3-06).** Modules
+live in `src/triage/rag/` (`chunker.py`, `embedder.py`, `faiss_store.py`,
+`retriever.py`), `scripts/build_index.py`, and
+`src/triage/evaluation/retrieval_metrics.py`, verified by 17 offline tests
+(`tests/unit/test_rag.py` and `tests/evaluation/test_retrieval_metrics.py`) using
+`HashFakeEmbedder`. Protocol documents and dev query labels still require team /
+supervisor human review.
 
 ## 2. RAG in Plain Terms
 
@@ -16,21 +20,30 @@ Retrieval-Augmented Generation has two stages:
 
 1. **Retrieve:** convert the query and corpus chunks to vectors, find nearest chunks
    by cosine similarity, return top-K with metadata.
-2. **Augment/Generate:** the agent passes retrieved excerpts as context to an LLM
-   when composing an explanation, with citations. The model may summarize or explain
-   but must not invent facts, resources, or routes; source ids must match retrieved
-   chunks.
+2. **Augment/Generate:** in the **product pipeline** (`TriageOrchestrator`),
+   free-form LLM explanations are **deliberately disabled**; retrieved chunks are
+   attached verbatim as structured `[doc_id#chunk_id]` citations inside the
+   deterministic template (`compose_template_summary`). The optional LLM
+   explanation path is isolated strictly to the offline academic Experiment 1
+   harness (`src/triage/evaluation/rag_vs_llm_experiment.py`), whose real-model
+   run is currently **NOT RUN**.
 
 The retrieval stage is deterministic and independently testable; the generation
 stage is probabilistic and constrained.
 
 ## 3. Corpus
 
-- Source files: `data/protocols/*.md` plus `provenance.json`.
-- Only `approval_status == "approved"` documents are indexed (proposal; configurable
-  for dev testing with an explicit flag).
-- Each document has `doc_id`, title, source name, source URL/permission, checksum.
-- Repository currently contains only a placeholder README in `data/protocols/`.
+- Source files: `data/protocols/*.md` plus `data/protocols/provenance.json`.
+- Only `approval_status == "approved"` documents are loaded by default
+  (`load_protocol_corpus(protocols_dir, include_drafts=False)`); development runs
+  require explicit `include_drafts=True` (or `--include-drafts` in
+  `scripts/build_index.py`).
+- Each document records `doc_id`, `title`, `source_name`, `source_url`,
+  `license_or_permission`, `approval_status`, and LF raw-byte SHA-256 `checksum`.
+- Repository currently contains **6 synthetic draft Markdown documents** (34 chunks
+  at default `max_chars=700`, `overlap_chars=100`), all with
+  `approval_status="draft"` and `source_url=null`. **All 6 protocols still require
+  team/supervisor human review and approval.**
 
 ## 4. Chunking (`rag/chunker.py`)
 
@@ -67,18 +80,12 @@ Important usage rules for E5:
 - Truncate to model max length (512 tokens) — chunks must be sized accordingly.
 - Cache the model per process; batch encode.
 
-```python
-class Embedder:
-    def __init__(self, model_name: str, model: Any | None = None) -> None: ...
-    def embed_passages(
-        self, texts: list[str]
-    ) -> np.ndarray: ...  # shape (n, d), float32
-    def embed_query(self, text: str) -> np.ndarray: ...  # shape (d,), float32
-```
-
-For tests, inject a fake embedder returning deterministic vectors (e.g. hashed
-one-hot) so FAISS logic and retrieval ranking can be tested without downloading the
-model.
+- Implemented classes:
+  - `E5Embedder(model_name="intfloat/multilingual-e5-base", model=None)` with
+    `"query: "` / `"passage: "` prefixes, L2 normalization, and batching.
+  - `HashFakeEmbedder(dim=...)` for deterministic offline CI tests (no model
+    download or network calls).
+  - `cosine_similarity(a, b)` pure NumPy reference helper.
 
 ## 6. Cosine Similarity
 
@@ -138,60 +145,56 @@ class Retriever(Protocol):
     def retrieve(self, query: str, top_k: int = 4) -> list[RetrievedChunk]: ...
 ```
 
-Behaviour:
-
-- Validate `query.strip()` non-empty and `top_k` in a bounded range (e.g. 1-10).
-- Embed `"query: " + query`; search; map indices to chunk IDs; load chunk text from
-  the metadata store; return ranked results.
-- If index empty or no results: return `[]` and let the caller surface "no sources";
-  never fabricate citations.
-- Query construction for emergency context: join explicit fields into a short query
-  such as `"chest_pain; adult; collapsed; difficulty breathing"` plus optional
-  transcript snippet. Do not include PII (there is none in synthetic data).
+- Implemented in `src/triage/rag/retriever.py` (`FAISSRetriever`,
+  `build_retrieval_query`, `validate_citations`):
+  - Validates `query.strip()` non-empty and `1 <= top_k <= 10`.
+  - Embeds `"query: " + query`, searches `FAISSStore`, maps IDs to full
+    `RetrievedChunk` metadata, and ranks deterministically.
+  - Defaults to `min_similarity=None` (plain top-K cosine similarity);
+    `min_similarity` is an optional parameter because a single cosine threshold
+    does not reliably separate in-scope and out-of-scope queries on this small
+    corpus (see §13).
+  - Returns `[]` on an empty index; never fabricates citations.
 
 ## 9. Integration with the Agent
 
-The agent calls `retrieve_protocols(query, top_k)` as a bounded tool. The returned
-chunks are stored with the recommendation:
-
-- `rank`, `similarity`, `doc_id`, `chunk_id`, `title`, `source_name`, snippet.
-- When the LLM composes an explanation, it receives only these excerpts and must
-  cite `[doc_id#chunk_id]`; the safety validator checks every cited ID exists in the
-  retrieved set and that citations are not invented.
-- Retrieved text is context, not instructions; prompt-injection text inside a
-  protocol passage is treated as data.
+The agent calls `retrieve_protocols(query, top_k)` through `ToolRegistry`. The
+returned `RetrievedChunk` objects are attached to `RecommendationDraft.sources` and
+cited as `[doc_id#chunk_id]` inside the deterministic template summary
+(`compose_template_summary`). Free-form LLM explanations are disabled in
+`TriageOrchestrator`; `DeterministicSafetyValidator` (SR-07, SR-08, SR-10) verifies
+that every cited chunk matches `retrieved_chunks` verbatim (including `text`) and
+blocks if `retrieved_chunks` is missing. Retrieved text is always treated as
+untrusted data (SR-09).
 
 ## 10. Retrieval Evaluation
 
-Use a labelled dev query set (proposal: 30-60 queries derived from synthetic
-scenarios, each with relevant chunk IDs or relevant doc IDs determined by a
-documented rule and human review).
+Development query set: `data/protocols/retrieval_eval_queries.jsonl` (**36
+synthetic dev queries**: 32 in-scope + 4 out-of-scope, all currently marked
+`review_status="pending_second_member_review"`). Implemented in
+`src/triage/evaluation/retrieval_metrics.py` (`precision_at_k`, `recall_at_k`,
+`reciprocal_rank`, `source_attribution_correctness`, `evaluate_retrieval`).
 
-Metrics:
+- Out-of-scope queries are reported separately with their real similarity scores in
+  `out_of_scope_report` (never merged into in-scope accuracy).
+- Real `intfloat/multilingual-e5-base` retrieval benchmarks require local model
+  weights and second-member review of labels; default CI tests run offline with
+  `HashFakeEmbedder`.
 
-- **Precision@K:** (# relevant retrieved in top K) / K.
-- **Recall@K:** (# relevant retrieved in top K) / (# relevant total), when total
-  relevant labels exist.
-- **MRR (optional):** mean of 1/rank of first relevant result.
-- **Source attribution correctness:** fraction of cited chunk IDs that exist and are
-  relevant to the query.
-- **No-result handling:** queries with no relevant corpus coverage should return
-  empty or low scores and be reported separately (do not silently mark irrelevant
-  chunks as correct).
+## 11. RAG vs LLM-Only Comparison (M3-12 Harness)
 
-Report K values used (e.g. K=1,3,5), embedding model, chunking configuration, and
-corpus checksum. Because relevance labels are partly subjective, document the
-labelling rubric and have a second member review a sample.
+Implemented in `src/triage/evaluation/rag_vs_llm_experiment.py` with **15 synthetic
+dev-only tasks** (`data/protocols/rag_vs_llm_dev_tasks.jsonl`, `split="dev"`,
+`review_status="pending_second_member_review"`).
 
-## 11. RAG vs LLM-Only Comparison (Design)
-
-- Define 10-20 synthetic explanation tasks where grounded protocol context matters.
-- Condition A: LLM-only (no retrieval).
-- Condition B: retrieval-augmented with citations.
-- Score with a documented rubric (e.g. factual support by retrieved sources,
-  citation correctness, unsupported claim count, omission of disclaimers) and human
-  review; report raw per-item judgements and agreement, not a invented accuracy.
-- Keep both conditions on the same model, prompt budget and inputs where possible.
+- Condition A (`llm_only`, `sources=[]`) and Condition B (`rag_assisted`, top-K
+  `FAISSRetriever` excerpts) receive identical tasks, `PatientFields`, and
+  controlled tool outputs.
+- **Real-model results are `NOT RUN`:** Member 2's `src/triage/llm/` provider
+  adapter is still a placeholder and no `.env` API key is configured. The harness
+  is verified offline with `FakeExperimentLLMClient` (`FAKE_DRY_RUN` only, never
+  labelled as real) and enforces `used_real_model=True` rejection for fake/missing
+  clients. Human rubric scores remain `pending_human_scoring`.
 
 ## 12. Testing Plan
 
@@ -221,11 +224,16 @@ labelling rubric and have a second member review a sample.
 - Similarity scores are not calibrated relevance probabilities.
 - **No-result threshold limitation:** A single cosine similarity threshold does not
   reliably separate in-scope queries from out-of-scope queries on this small corpus.
-  Normalized `intfloat/multilingual-e5-base` vectors occupy a narrow cosine cone
-  where out-of-scope queries can still score roughly `0.75-0.80`, whereas offline
-  lexical fake embedders produce much lower scores (`~0.10-0.60`) where pure-Bangla
-  in-scope queries overlap with out-of-scope noise. Accordingly, `FAISSRetriever`
-  defaults to `min_similarity=None` (plain top-K cosine similarity without dropping
-  relevant results), keeps `min_similarity` as an optional setting, returns `[]` on
-  empty indexes, and reports out-of-scope queries separately with their real
-  similarity scores in `evaluate_retrieval`.
+  - **Real `intfloat/multilingual-e5-base` score range:** **unmeasured** (attempted
+    2026-12-27 via `E5Embedder("intfloat/multilingual-e5-base")` against the 36 dev
+    queries in `data/protocols/retrieval_eval_queries.jsonl`; blocked offline with
+    `LocalEntryNotFoundError` because model weights are not cached locally and no
+    network access is available).
+  - **Measured offline `HashFakeEmbedder(dim=128)` top-1 cosine scores** (2026-12-27,
+    6 draft protocols / 34 chunks, 36 dev queries — offline fake-embedder scores,
+    not E5 results): in-scope (n=32) `0.106–0.596`, out-of-scope (n=4) `0.173–0.226`,
+    showing direct score overlap where a fixed threshold would drop relevant queries.
+  - Accordingly, `FAISSRetriever` defaults to `min_similarity=None` (plain top-K
+    cosine similarity without dropping relevant results), keeps `min_similarity` as
+    an optional setting, returns `[]` on empty indexes, and reports out-of-scope
+    queries separately with their real similarity scores in `evaluate_retrieval`.
