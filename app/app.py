@@ -1,3 +1,4 @@
+import utils.session
 """Streamlit dashboard entry point for the planned full-system UI.
 
 The full dashboard will call the FastAPI backend using the page contracts in
