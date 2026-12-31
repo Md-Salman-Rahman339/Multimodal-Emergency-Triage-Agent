@@ -290,6 +290,11 @@ class FakeLLMClient:
         self.response_factory = response_factory
         self.calls: list[dict[str, str]] = []
 
+    @classmethod
+    def failing(cls, error: Exception) -> FakeLLMClient:
+        """Create a fake client that raises ``error`` on every call."""
+        return cls(error=error)
+
     def complete_json(
         self, *, system: str, user: str, schema: type[TModel]
     ) -> TModel:
