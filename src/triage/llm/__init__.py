@@ -11,12 +11,20 @@ from triage.llm.client import (
     LLMTimeoutError,
     TModel,
 )
+from triage.llm.prompts import (
+    EXTRACTION_SYSTEM_PROMPT,
+    UNTRUSTED_TEXT_END,
+    UNTRUSTED_TEXT_START,
+    build_extraction_user_prompt,
+    sanitize_untrusted_text,
+)
 from triage.llm.provider_factory import (
     OpenAICompatibleLLMClient,
     create_llm_client,
 )
 
 __all__ = [
+    "EXTRACTION_SYSTEM_PROMPT",
     "LLMClient",
     "LLMConfigurationError",
     "LLMError",
@@ -25,5 +33,9 @@ __all__ = [
     "LLMTimeoutError",
     "OpenAICompatibleLLMClient",
     "TModel",
+    "UNTRUSTED_TEXT_END",
+    "UNTRUSTED_TEXT_START",
+    "build_extraction_user_prompt",
     "create_llm_client",
+    "sanitize_untrusted_text",
 ]
