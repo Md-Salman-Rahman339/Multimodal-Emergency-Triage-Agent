@@ -12,6 +12,7 @@ from triage.llm.client import (
     TModel,
 )
 from triage.llm.prompts import (
+    ALLOWED_SYMPTOM_CODES,
     EXTRACTION_SYSTEM_PROMPT,
     UNTRUSTED_TEXT_END,
     UNTRUSTED_TEXT_START,
@@ -24,6 +25,7 @@ from triage.llm.provider_factory import (
 )
 
 __all__ = [
+    "ALLOWED_SYMPTOM_CODES",
     "EXTRACTION_SYSTEM_PROMPT",
     "LLMClient",
     "LLMConfigurationError",

@@ -203,7 +203,7 @@ def create_llm_client(
     configured (the default placeholder values are rejected).
     """
     provider = settings.llm_provider.strip().lower()
-    if not provider or provider == "replace-me":
+    if not provider or provider in {"replace-me", "provider-neutral"}:
         raise LLMConfigurationError(
             "LLM_PROVIDER is not configured (still a placeholder)."
         )

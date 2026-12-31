@@ -10,7 +10,24 @@ from __future__ import annotations
 
 import re
 
-from triage.nlp.regex_extractor import SYMPTOM_CODES
+# Mirrors triage.nlp.regex_extractor.SYMPTOM_CODES without importing the NLP
+# package here (avoids a package import cycle). A unit test asserts equality.
+ALLOWED_SYMPTOM_CODES: tuple[str, ...] = (
+    "chest_pain",
+    "breathing_difficulty",
+    "bleeding",
+    "fracture",
+    "burn",
+    "fever",
+    "headache",
+    "dizziness",
+    "vomiting",
+    "seizure",
+    "poisoning",
+    "allergic_reaction",
+    "abdominal_pain",
+    "weakness",
+)
 
 UNTRUSTED_TEXT_START = "<<<UNTRUSTED_EMERGENCY_TEXT_START>>>"
 UNTRUSTED_TEXT_END = "<<<UNTRUSTED_EMERGENCY_TEXT_END>>>"
@@ -21,7 +38,7 @@ _DELIMITER_LABEL_RE = re.compile(
 _OPEN_BRACKETS_RE = re.compile(r"<{2,}")
 _CLOSE_BRACKETS_RE = re.compile(r">{2,}")
 
-ALLOWED_SYMPTOM_LIST = ", ".join(SYMPTOM_CODES)
+ALLOWED_SYMPTOM_LIST = ", ".join(ALLOWED_SYMPTOM_CODES)
 
 EXTRACTION_SYSTEM_PROMPT = (
     "You are a conservative information extraction assistant for an academic "
@@ -72,6 +89,7 @@ def build_extraction_user_prompt(text: str) -> str:
 
 
 __all__ = [
+    "ALLOWED_SYMPTOM_CODES",
     "ALLOWED_SYMPTOM_LIST",
     "EXTRACTION_SYSTEM_PROMPT",
     "UNTRUSTED_TEXT_END",
