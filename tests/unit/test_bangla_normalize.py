@@ -291,4 +291,3 @@ def test_normalize_for_matching_handles_nfc_and_whitespace_variants() -> None:
     assert normalize_for_matching(composed) == normalize_for_matching(decomposed)
     noisy = "  Mirpur   10  "
     assert normalize_for_matching(noisy) == "mirpur 10"
-

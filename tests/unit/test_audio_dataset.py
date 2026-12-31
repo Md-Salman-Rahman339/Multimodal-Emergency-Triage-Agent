@@ -29,13 +29,17 @@ def test_repository_audio_manifest_validates() -> None:
     assert errors == []
     records = [
         json.loads(line)
-        for line in (AUDIO_DIR / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (AUDIO_DIR / "manifest.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
         if line.strip()
     ]
     assert len(records) == 36
     assert {r["condition"] for r in records} == {"clean", "noisy"}
     assert {r["language"] for r in records} == {"bangla", "banglish", "english"}
-    config = json.loads((AUDIO_DIR / "generation_config.json").read_text(encoding="utf-8"))
+    config = json.loads(
+        (AUDIO_DIR / "generation_config.json").read_text(encoding="utf-8")
+    )
     assert config["sample_rate"] == 16000
     assert config["channels"] == 1
     assert "deterministic_formant" == config["engine"]

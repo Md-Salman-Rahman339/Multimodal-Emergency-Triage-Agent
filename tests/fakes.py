@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -255,7 +256,9 @@ class FakeASRService:
         """Return a fixed transcript or raise the configured error."""
         self.calls.append(
             {
-                "audio_ref": audio_ref if isinstance(audio_ref, str) else "<AudioInput>",
+                "audio_ref": audio_ref
+                if isinstance(audio_ref, str)
+                else "<AudioInput>",
                 "language": language,
                 "vad_filter": vad_filter,
             }
@@ -295,13 +298,9 @@ class FakeLLMClient:
         """Create a fake client that raises ``error`` on every call."""
         return cls(error=error)
 
-    def complete_json(
-        self, *, system: str, user: str, schema: type[TModel]
-    ) -> TModel:
+    def complete_json(self, *, system: str, user: str, schema: type[TModel]) -> TModel:
         """Validate and return the configured response, or raise ``error``."""
-        self.calls.append(
-            {"system": system, "user": user, "schema": schema.__name__}
-        )
+        self.calls.append({"system": system, "user": user, "schema": schema.__name__})
         if self.error is not None:
             raise self.error
         payload: Any

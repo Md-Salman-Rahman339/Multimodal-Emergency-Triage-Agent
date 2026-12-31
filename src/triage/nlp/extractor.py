@@ -23,9 +23,9 @@ from triage.nlp.regex_extractor import (
     DEFAULT_ALIASES_PATH,
     SYMPTOM_CODES,
     RegexExtractor,
-    extract_fields as regex_extract_fields,
     load_location_aliases,
 )
+from triage.nlp.regex_extractor import extract_fields as regex_extract_fields
 
 
 def _dedupe(items: list[str]) -> list[str]:
@@ -151,9 +151,7 @@ class LLMExtractor:
         cleaned, errors = _ground_llm_fields(
             text, raw_model, aliases_path=self._aliases_path
         )
-        return ExtractionResult(
-            fields=cleaned, raw_output=raw_output, errors=errors
-        )
+        return ExtractionResult(fields=cleaned, raw_output=raw_output, errors=errors)
 
 
 _CONSCIOUSNESS_SEVERITY: dict[Consciousness, int] = {
@@ -247,9 +245,7 @@ def merge_extraction_results(
     elif llm.age_years is not None and llm.age_years != age_years:
         errors.append("conflict:age_years")
 
-    consciousness = _merge_consciousness(
-        regex.consciousness, llm.consciousness, errors
-    )
+    consciousness = _merge_consciousness(regex.consciousness, llm.consciousness, errors)
     breathing = _merge_breathing(regex.breathing, llm.breathing, errors)
 
     fields = PatientFields(
@@ -283,9 +279,7 @@ class HybridExtractor:
         self._regex_extractor = regex_extractor or RegexExtractor(
             aliases_path=aliases_path
         )
-        self._llm_extractor = LLMExtractor(
-            llm_client, aliases_path=aliases_path
-        )
+        self._llm_extractor = LLMExtractor(llm_client, aliases_path=aliases_path)
 
     def _fallback_result(
         self, regex_result: ExtractionResult, exc: Exception

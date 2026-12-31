@@ -301,18 +301,12 @@ def _consciousness_clause(
         return "rogir socheton na" if negate else "rogir socheton"
     if expressed == "unconscious":
         return (
-            "the patient is not unconscious"
-            if negate
-            else "the patient is unconscious"
+            "the patient is not unconscious" if negate else "the patient is unconscious"
         )
-    return (
-        "the patient is not conscious" if negate else "the patient is conscious"
-    )
+    return "the patient is not conscious" if negate else "the patient is conscious"
 
 
-def _breathing_clause(
-    language: str, breathing: str, *, negate: bool = False
-) -> str:
+def _breathing_clause(language: str, breathing: str, *, negate: bool = False) -> str:
     """Render a breathing clause whose truth value equals ``breathing``."""
     if breathing == "unknown":
         return ""
@@ -350,9 +344,7 @@ def _breathing_clause(
     return _breathing_clause(language, "absent", negate=False)
 
 
-def _pick_symptom_phrase(
-    language: str, code: str, rng: random.Random
-) -> str:
+def _pick_symptom_phrase(language: str, code: str, rng: random.Random) -> str:
     variants = SYMPTOM_VARIANTS[language].get(code)
     if variants:
         return variants[rng.randrange(len(variants))]
@@ -426,13 +418,13 @@ MINIMAL_TEMPLATES: dict[str, str] = {
 }
 AMBIGUOUS_TEMPLATES: dict[str, str] = {
     "bangla": "কেউ বলছে {location} এলাকায় সমস্যা হতে পারে, কিন্তু নিশ্চিত না। কী হয়েছে জানি না।",
-    "banglish": "keu bolche {location} e somossa hote pare, kintu nishchit na. ki hoyeche jani na.",
-    "english": "Someone says there may be a problem at {location}, but it is not certain. What happened is unknown.",
+    "banglish": "keu bolche {location} e somossa hote pare, kintu nishchit na. ki hoyeche jani na.",  # noqa: E501
+    "english": "Someone says there may be a problem at {location}, but it is not certain. What happened is unknown.",  # noqa: E501
 }
 CONTRADICTORY_TEMPLATES: dict[str, str] = {
     "bangla": "{location} এলাকায় {age_clause}। রোগী সচেতন এবং অচেতন। {symptom_clause}।",
-    "banglish": "{location} e {age_clause}. Rogi socheton ebong ogyan. {symptom_clause}.",
-    "english": "Report from {location}. {age_clause}. The patient is conscious and unconscious. {symptom_clause}.",
+    "banglish": "{location} e {age_clause}. Rogi socheton ebong ogyan. {symptom_clause}.",  # noqa: E501
+    "english": "Report from {location}. {age_clause}. The patient is conscious and unconscious. {symptom_clause}.",  # noqa: E501
 }
 
 
@@ -519,7 +511,9 @@ def _render_family(
 
     age: int | None = AGE_VALUES[rng.randrange(len(AGE_VALUES))]
     all_symptoms = CATEGORY_SYMPTOMS[category]
-    symptom_count = rng.randint(0 if category == "incomplete" else 1, min(2, len(all_symptoms)))
+    symptom_count = rng.randint(
+        0 if category == "incomplete" else 1, min(2, len(all_symptoms))
+    )
     symptoms = sorted(
         rng.sample(list(all_symptoms), k=symptom_count),
         key=SYMPTOM_CODES.index,
@@ -682,9 +676,7 @@ def validate_record_gold(record: ScenarioRecord) -> None:
         )
     symptoms = gold.get("reported_symptoms", [])
     if any(code not in SYMPTOM_CODES for code in symptoms):
-        raise ValueError(
-            f"Scenario {record.scenario_id} uses unknown symptom code"
-        )
+        raise ValueError(f"Scenario {record.scenario_id} uses unknown symptom code")
     if gold.get("age_years") is not None and not 0 <= int(gold["age_years"]) <= 120:
         raise ValueError(f"Scenario {record.scenario_id} has invalid age")
     if gold.get("consciousness") not in {"conscious", "unconscious", "unknown"}:
@@ -768,11 +760,7 @@ def _render_review_markdown(
     ]
     for category in CATEGORIES:
         counts = [
-            sum(
-                1
-                for r in splits.get(split, [])
-                if r.category == category
-            )
+            sum(1 for r in splits.get(split, []) if r.category == category)
             for split in SPLITS
         ]
         total = sum(counts)
@@ -790,17 +778,17 @@ def _render_review_markdown(
     )
     for language in LANGUAGES:
         lines.append(
-            f"| {language} | {sum(1 for r in records if r.language_variant == language)} |"
+            f"| {language} | {sum(1 for r in records if r.language_variant == language)} |"  # noqa: E501
         )
     lines.extend(
         [
             "",
             "## Review Procedure",
             "",
-            "1. Run the generator with the fixed seed and verify split hashes in `splits.json`.",
-            "2. Sample at least 20 records per split and check text/gold consistency (location, "
+            "1. Run the generator with the fixed seed and verify split hashes in `splits.json`.",  # noqa: E501
+            "2. Sample at least 20 records per split and check text/gold consistency (location, "  # noqa: E501
             "age, symptoms, consciousness, breathing, missing_fields).",
-            "3. Check that ambiguous, incomplete, negated, and contradictory families are "
+            "3. Check that ambiguous, incomplete, negated, and contradictory families are "  # noqa: E501
             "represented and that template families do not cross splits.",
             "4. Record reviewer name/date and any changes below before evaluation use.",
             "",
@@ -810,9 +798,9 @@ def _render_review_markdown(
             "- [ ] Gold labels verified against `docs/10_NLP_EXTRACTION.md`",
             "- [ ] Split frozen (hash recorded in `data/scenarios/splits.json`)",
             "",
-            "Known limitations: scenarios are synthetic and template-driven; Banglish spelling "
-            "variants are a fixed documented pool, not a full transliteration model; ambiguous "
-            "and contradictory records intentionally include unknown/conflicting information.",
+            "Known limitations: scenarios are synthetic and template-driven; Banglish spelling "  # noqa: E501
+            "variants are a fixed documented pool, not a full transliteration model; ambiguous "  # noqa: E501
+            "and contradictory records intentionally include unknown/conflicting information.",  # noqa: E501
             "",
         ]
     )
@@ -846,9 +834,7 @@ def write_all_splits(
         "total": len(assigned),
         "files": files,
         "file_sha256": file_hashes,
-        "split_hashes": {
-            split: split_hash(grouped[split]) for split in SPLITS
-        },
+        "split_hashes": {split: split_hash(grouped[split]) for split in SPLITS},
         "families": {
             split: sorted({r.template_family for r in grouped[split]})
             for split in SPLITS

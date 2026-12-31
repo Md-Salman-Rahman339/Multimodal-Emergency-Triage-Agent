@@ -11,8 +11,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-import pytest
-
 from triage.core.enums import Breathing, Consciousness
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -136,7 +134,10 @@ def test_splits_have_no_template_family_or_text_leakage() -> None:
         seen_texts[text] = record["split"]
     for family, splits in family_splits.items():
         assert len(splits) == 1, f"family {family!r} leaks across {splits}"
-    assert all(len({r["split"] for r in records if r["category"] == c}) == 3 for c in CATEGORIES)
+    assert all(
+        len({r["split"] for r in records if r["category"] == c}) == 3
+        for c in CATEGORIES
+    )
 
 
 def test_dataset_split_manifest_hashes_match_files() -> None:
@@ -158,7 +159,7 @@ def test_dataset_split_manifest_hashes_match_files() -> None:
     )
 
 
-def test_dataset_contains_spelling_variants_incomplete_ambiguous_and_contradictory() -> None:
+def test_dataset_contains_variants_incomplete_ambiguous_contradictory() -> None:
     records = _load_records()
     families = {r["template_family"] for r in records}
     assert any("minimal" in family for family in families)

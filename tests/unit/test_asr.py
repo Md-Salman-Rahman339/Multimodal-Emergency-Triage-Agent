@@ -20,9 +20,9 @@ from triage.core.exceptions import (
     UnsupportedMediaTypeError,
 )
 from triage.speech import (
+    TARGET_SAMPLE_RATE,
     AudioInput,
     FasterWhisperAdapter,
-    TARGET_SAMPLE_RATE,
     clear_model_cache,
     load_audio_file,
     preprocess_audio,
@@ -32,7 +32,10 @@ from triage.speech import (
 def _sine(
     duration_sec: float, sample_rate: int = TARGET_SAMPLE_RATE, freq: float = 440.0
 ) -> np.ndarray:
-    t = np.arange(int(round(duration_sec * sample_rate)), dtype=np.float64) / sample_rate
+    t = (
+        np.arange(int(round(duration_sec * sample_rate)), dtype=np.float64)
+        / sample_rate
+    )
     return (0.5 * np.sin(2.0 * np.pi * freq * t)).astype(np.float32)
 
 
@@ -227,9 +230,7 @@ def test_faster_whisper_adapter_empty_and_error_results() -> None:
     assert empty.text == ""
     assert empty.segments == []
     assert empty.error is None
-    broken = FasterWhisperAdapter(model=_BrokenModel()).transcribe(
-        audio, language="bn"
-    )
+    broken = FasterWhisperAdapter(model=_BrokenModel()).transcribe(audio, language="bn")
     assert broken.status == "error"
     assert broken.text == ""
     assert broken.error == "transcription_failed"
@@ -242,9 +243,7 @@ def test_faster_whisper_adapter_model_cache_and_lazy_import(
     created: list[dict[str, Any]] = []
 
     class _CachedFakeWhisperModel:
-        def __init__(
-            self, model_size: str, *, device: str, compute_type: str
-        ) -> None:
+        def __init__(self, model_size: str, *, device: str, compute_type: str) -> None:
             created.append(
                 {
                     "model_size": model_size,

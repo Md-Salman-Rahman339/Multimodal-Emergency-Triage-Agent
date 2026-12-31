@@ -141,9 +141,7 @@ class OpenAICompatibleLLMClient:
                 f"LLM response failed schema validation{detail}."
             ) from exc
 
-    def complete_json(
-        self, *, system: str, user: str, schema: type[TModel]
-    ) -> TModel:
+    def complete_json(self, *, system: str, user: str, schema: type[TModel]) -> TModel:
         """Request a JSON object from the provider and validate it strictly."""
         body: dict[str, Any] = {
             "model": self._model,
@@ -173,9 +171,7 @@ class OpenAICompatibleLLMClient:
                 if attempt < self._max_retries:
                     self._sleep(min(2.0, 0.25 * (2**attempt)))
                     continue
-                raise LLMProviderError(
-                    "LLM provider could not be reached."
-                ) from exc
+                raise LLMProviderError("LLM provider could not be reached.") from exc
 
             if response.status_code >= 400:
                 if (
@@ -214,9 +210,7 @@ def create_llm_client(
         )
     key = _api_key_value(settings.llm_api_key)
     if not key or key.lower() == "replace-me":
-        raise LLMConfigurationError(
-            "LLM_API_KEY is missing or still a placeholder."
-        )
+        raise LLMConfigurationError("LLM_API_KEY is missing or still a placeholder.")
     return OpenAICompatibleLLMClient(
         base_url=settings.llm_base_url,
         model=model,

@@ -54,9 +54,7 @@ class LLMResponseError(LLMError):
 class LLMClient(Protocol):
     """Provider-neutral structured JSON completion client."""
 
-    def complete_json(
-        self, *, system: str, user: str, schema: type[TModel]
-    ) -> TModel:
+    def complete_json(self, *, system: str, user: str, schema: type[TModel]) -> TModel:
         """Return a schema-validated model or raise an ``LLMError``."""
         ...
 

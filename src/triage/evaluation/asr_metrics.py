@@ -198,7 +198,11 @@ def group_wer(
     groups: dict[str, list[ClipWerResult]] = {}
     for item in results:
         raw_key = item.language if by == "language" else item.condition
-        key = raw_key.strip() if isinstance(raw_key, str) and raw_key.strip() else "unknown"
+        key = (
+            raw_key.strip()
+            if isinstance(raw_key, str) and raw_key.strip()
+            else "unknown"
+        )
         groups.setdefault(key, []).append(item)
     return {key: aggregate_wer(groups[key]) for key in sorted(groups)}
 

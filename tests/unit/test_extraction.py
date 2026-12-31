@@ -120,9 +120,7 @@ def test_conflicting_statements_are_flagged_and_severe_value_kept() -> None:
     assert "conflict:age" in age.errors
     location = extract_fields("Problem near Mirpur 10 and Dhanmondi 27.")
     assert "conflict:location" in location.errors
-    symptom_conflict = extract_fields(
-        "Chest pain is present and no chest pain."
-    )
+    symptom_conflict = extract_fields("Chest pain is present and no chest pain.")
     assert "conflict:symptom:chest_pain" in symptom_conflict.errors
 
 
@@ -155,13 +153,21 @@ def test_missing_fields_are_derived_from_final_values() -> None:
 
 def test_regex_extractor_class_and_custom_alias_path(tmp_path: Path) -> None:
     custom = tmp_path / "aliases.json"
-    custom.write_text(
-        '{"aliases": {"test place": "mirpur_10"}}', encoding="utf-8"
-    )
+    custom.write_text('{"aliases": {"test place": "mirpur_10"}}', encoding="utf-8")
     extractor = RegexExtractor(aliases_path=custom)
     result = extractor.extract("Pain at test place, fever.")
     assert result.fields.location_node_id == "mirpur_10"
     assert result.fields.location_text == "test place"
+
+
+def test_banglish_symptom_negation_is_preserved() -> None:
+    assert extract_fields("matha byatha nei").fields.reported_symptoms == []
+    assert extract_fields("buke byatha nei").fields.reported_symptoms == []
+    assert extract_fields("jor nai").fields.reported_symptoms == []
+    assert extract_fields("buke betha nei, jor ache").fields.reported_symptoms == [
+        "fever"
+    ]
+    assert extract_fields("matha betha nei").fields.reported_symptoms == []
 
 
 def test_uncertainty_patterns_bangla_and_banglish() -> None:
@@ -187,9 +193,7 @@ def test_uncertainty_patterns_bangla_and_banglish() -> None:
         ("pete betha", "abdominal_pain"),
     ],
 )
-def test_symptom_variants_map_to_canonical_codes(
-    text: str, expected_code: str
-) -> None:
+def test_symptom_variants_map_to_canonical_codes(text: str, expected_code: str) -> None:
     assert expected_code in extract_fields(text).fields.reported_symptoms
 
 
@@ -262,9 +266,7 @@ def test_llm_extractor_rejects_every_fabricated_field() -> None:
 
 def test_llm_extractor_restricts_symptoms_to_closed_vocabulary() -> None:
     fake = FakeLLMClient(
-        _llm_patient(
-            reported_symptoms=["fever", "made_up_symptom", "chest_pain"]
-        )
+        _llm_patient(reported_symptoms=["fever", "made_up_symptom", "chest_pain"])
     )
     result = LLMExtractor(fake).extract("Fever and chest pain.")
     assert result.fields.reported_symptoms == ["chest_pain", "fever"]
@@ -335,9 +337,7 @@ def test_hybrid_conflict_keeps_regex_values_and_flags_conflicts() -> None:
             breathing="absent",
         )
     )
-    result = HybridExtractor(fake).extract(
-        "Mirpur 10, age 30, fever, conscious."
-    )
+    result = HybridExtractor(fake).extract("Mirpur 10, age 30, fever, conscious.")
     assert result.fields.age_years == 30
     assert result.fields.consciousness is Consciousness.CONSCIOUS
     assert result.fields.breathing is Breathing.UNKNOWN

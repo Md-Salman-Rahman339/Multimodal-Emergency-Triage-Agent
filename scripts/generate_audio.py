@@ -14,7 +14,6 @@ import argparse
 import hashlib
 import json
 import math
-import random
 import wave
 from collections.abc import Sequence
 from pathlib import Path
@@ -35,7 +34,6 @@ ENGINE_VERSION = "1.0"
 
 def _synthesize_waveform(text: str, *, seed: int, condition: str) -> np.ndarray:
     """Create a deterministic speech-like waveform from transcript text."""
-    rng = random.Random(seed)
     # Deterministic duration: 0.09 s per character, clamped to [1.0, 4.5] seconds.
     duration_sec = min(4.5, max(1.0, len(text) * 0.09))
     n_samples = int(SAMPLE_RATE * duration_sec)
@@ -79,7 +77,9 @@ def _synthesize_waveform(text: str, *, seed: int, condition: str) -> np.ndarray:
     return np.asarray(signal, dtype=np.float32)
 
 
-def _write_wav(path: Path, samples: np.ndarray, *, sample_rate: int = SAMPLE_RATE) -> None:
+def _write_wav(
+    path: Path, samples: np.ndarray, *, sample_rate: int = SAMPLE_RATE
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     clipped = np.clip(samples, -1.0, 1.0)
     pcm = (clipped * 32767.0).astype(np.int16)
@@ -284,7 +284,10 @@ def validate_audio_dataset(
         if not str(record.get("gold_transcript", "")).strip():
             errors.append(f"{location}: empty gold_transcript")
         duration = record.get("duration_sec")
-        if not isinstance(duration, (int, float)) or not 0.5 <= float(duration) <= 120.0:
+        if (
+            not isinstance(duration, (int, float))
+            or not 0.5 <= float(duration) <= 120.0
+        ):
             errors.append(f"{location}: invalid duration {duration!r}")
         file_ref = str(record.get("file", ""))
         clip_path = (out_dir / file_ref).resolve()
@@ -311,7 +314,9 @@ def validate_audio_dataset(
                 except (wave.Error, OSError) as exc:
                     errors.append(f"{location}: invalid WAV {file_ref}: {exc}")
     if languages != {"bangla", "banglish", "english"}:
-        errors.append(f"Expected bangla/banglish/english languages, got {sorted(languages)}")
+        errors.append(
+            f"Expected bangla/banglish/english languages, got {sorted(languages)}"
+        )
     if conditions != {"clean", "noisy"}:
         errors.append(f"Expected clean and noisy conditions, got {sorted(conditions)}")
     if config and config.get("count") != len(records):
@@ -326,9 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Generate deterministic synthetic audio fixtures and manifest."
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
-    parser.add_argument(
-        "--scenarios", type=Path, default=DEFAULT_SCENARIOS_DIR
-    )
+    parser.add_argument("--scenarios", type=Path, default=DEFAULT_SCENARIOS_DIR)
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument(

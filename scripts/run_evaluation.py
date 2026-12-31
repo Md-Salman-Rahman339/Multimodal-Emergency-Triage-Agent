@@ -154,9 +154,7 @@ def transcribe_manifest(
     hypotheses: dict[str, str] = {}
     for record in records:
         audio_path = manifest_dir / str(record["file"])
-        language = _LANGUAGE_TO_WHISPER.get(
-            str(record.get("language", "")), "bn"
-        )
+        language = _LANGUAGE_TO_WHISPER.get(str(record.get("language", "")), "bn")
         result = adapter.transcribe(str(audio_path), language=language)
         hypotheses[str(record["audio_id"])] = result.text
     return hypotheses
@@ -174,9 +172,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 raise ValueError("hypotheses file must contain a JSON object.")
             hypotheses = {str(k): str(v) for k, v in loaded.items()}
         else:
-            raise ValueError(
-                "WER mode requires --hypotheses or --transcribe-model."
-            )
+            raise ValueError("WER mode requires --hypotheses or --transcribe-model.")
         result = evaluate_wer_hypotheses(args.manifest, hypotheses)
         if args.transcribe_model:
             result["config"]["model_size"] = args.transcribe_model

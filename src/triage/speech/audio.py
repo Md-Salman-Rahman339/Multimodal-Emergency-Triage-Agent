@@ -123,16 +123,18 @@ def _decode_wav(
         raise TriageValidationError("Truncated WAV audio file.") from exc
 
     if sample_width == 1:
-        unsigned = np.frombuffer(raw, dtype=np.uint8).astype(np.float32)
-        floats = (unsigned - 128.0) / 128.0
+        unsigned8 = np.frombuffer(raw, dtype=np.uint8).astype(np.float32)
+        floats = (unsigned8 - 128.0) / 128.0
     elif sample_width == 2:
-        ints = np.frombuffer(raw, dtype="<i2").astype(np.float32)
-        floats = ints / 32768.0
+        ints16 = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+        floats = ints16 / 32768.0
     elif sample_width == 3:
-        unsigned = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
-        ints = unsigned[:, 0] | (unsigned[:, 1] << 8) | (unsigned[:, 2] << 16)
-        signed = np.where(ints >= 0x800000, ints - 0x1000000, ints).astype(np.float32)
-        floats = signed / 8388608.0
+        unsigned24 = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        ints24 = unsigned24[:, 0] | (unsigned24[:, 1] << 8) | (unsigned24[:, 2] << 16)
+        signed24 = np.where(ints24 >= 0x800000, ints24 - 0x1000000, ints24).astype(
+            np.float32
+        )
+        floats = signed24 / 8388608.0
     else:
         ints32 = np.frombuffer(raw, dtype="<i4").astype(np.float32)
         floats = ints32 / 2147483648.0
@@ -147,7 +149,7 @@ def _decode_with_soundfile(
     data: bytes, suffix: str
 ) -> tuple[NDArray[np.float32], int, int]:
     try:
-        import soundfile  # type: ignore[import-not-found]
+        import soundfile
     except ImportError as exc:
         raise ServiceUnavailableError(
             f"Decoding {suffix} requires the optional 'soundfile' decoder; "
@@ -164,14 +166,14 @@ def _decode_with_soundfile(
         raise TriageValidationError("Decoded audio has an unsupported shape.")
     if sample_rate <= 0:
         raise TriageValidationError("Decoded audio has an invalid sample rate.")
-    return np.ascontiguousarray(array, dtype=np.float32), int(sample_rate), int(
-        array.shape[1]
+    return (
+        np.ascontiguousarray(array, dtype=np.float32),
+        int(sample_rate),
+        int(array.shape[1]),
     )
 
 
-def _decode_audio(
-    data: bytes, suffix: str
-) -> tuple[NDArray[np.float32], int, int]:
+def _decode_audio(data: bytes, suffix: str) -> tuple[NDArray[np.float32], int, int]:
     if suffix == ".wav":
         return _decode_wav(data)
     return _decode_with_soundfile(data, suffix)
@@ -204,9 +206,7 @@ def _resample_to_target(
     target_length = max(1, int(round(duration_sec * target_rate)))
     old_positions = np.arange(samples.shape[0], dtype=np.float64) / float(source_rate)
     new_positions = np.arange(target_length, dtype=np.float64) / float(target_rate)
-    resampled = np.interp(
-        new_positions, old_positions, samples.astype(np.float64)
-    )
+    resampled = np.interp(new_positions, old_positions, samples.astype(np.float64))
     return np.ascontiguousarray(resampled, dtype=np.float32)
 
 

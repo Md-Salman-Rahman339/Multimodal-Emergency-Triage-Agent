@@ -14,8 +14,8 @@ from triage.config.settings import Settings
 from triage.core.enums import Breathing, Consciousness
 from triage.core.models import PatientFields
 from triage.llm import (
-    EXTRACTION_SYSTEM_PROMPT,
     ALLOWED_SYMPTOM_CODES,
+    EXTRACTION_SYSTEM_PROMPT,
     LLMConfigurationError,
     LLMProviderError,
     LLMResponseError,
@@ -56,9 +56,7 @@ def test_fake_llm_client_validates_and_raises_typed_error() -> None:
             "breathing": "unknown",
         }
     )
-    result = fake.complete_json(
-        system="system", user="user", schema=PatientFields
-    )
+    result = fake.complete_json(system="system", user="user", schema=PatientFields)
     assert result.reported_symptoms == ["fever"]
     assert result.consciousness is Consciousness.UNKNOWN
     assert fake.calls[0]["schema"] == "PatientFields"
@@ -73,9 +71,7 @@ def test_settings_llm_base_url_timeout_and_retry_validation() -> None:
     assert settings.llm_base_url == "https://api.openai.com/v1"
     assert settings.llm_timeout_seconds == 30.0
     assert settings.llm_max_retries == 2
-    cleaned = Settings(
-        _env_file=None, llm_base_url="https://llm.example.test/v1/"
-    )
+    cleaned = Settings(_env_file=None, llm_base_url="https://llm.example.test/v1/")
     assert cleaned.llm_base_url == "https://llm.example.test/v1"
     with pytest.raises(ValidationError):
         Settings(_env_file=None, llm_base_url="ftp://invalid")
@@ -156,7 +152,9 @@ def test_httpx_adapter_missing_choices_or_content_is_response_error() -> None:
         {"choices": [{"message": {"content": ""}}]},
         {"error": "bad"},
     ):
-        transport = httpx.MockTransport(lambda request, payload=payload: httpx.Response(200, json=payload))
+        transport = httpx.MockTransport(
+            lambda request, payload=payload: httpx.Response(200, json=payload)
+        )
         client = OpenAICompatibleLLMClient(
             base_url="https://llm.test/v1",
             model="test-model",

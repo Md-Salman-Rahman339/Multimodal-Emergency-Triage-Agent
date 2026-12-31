@@ -41,9 +41,7 @@ def precision_recall_f1(
     precision = safe_divide(
         float(true_positives), float(true_positives + false_positives)
     )
-    recall = safe_divide(
-        float(true_positives), float(true_positives + false_negatives)
-    )
+    recall = safe_divide(float(true_positives), float(true_positives + false_negatives))
     f1 = safe_divide(2.0 * precision * recall, precision + recall)
     return precision, recall, f1
 
@@ -65,9 +63,7 @@ def symptom_metrics(
         fp_all += len(pred_set - gold_set)
         fn_all += len(gold_set - pred_set)
         for code in sorted(gold_set | pred_set):
-            bucket = per_class_counts.setdefault(
-                code, {"tp": 0, "fp": 0, "fn": 0}
-            )
+            bucket = per_class_counts.setdefault(code, {"tp": 0, "fp": 0, "fn": 0})
             if code in gold_set and code in pred_set:
                 bucket["tp"] += 1
             elif code in pred_set:
@@ -78,9 +74,7 @@ def symptom_metrics(
     micro_p, micro_r, micro_f1 = precision_recall_f1(tp_all, fp_all, fn_all)
     per_class: dict[str, dict[str, float | int]] = {}
     for code, counts in sorted(per_class_counts.items()):
-        p, r, f1 = precision_recall_f1(
-            counts["tp"], counts["fp"], counts["fn"]
-        )
+        p, r, f1 = precision_recall_f1(counts["tp"], counts["fp"], counts["fn"])
         per_class[code] = {
             **counts,
             "precision": p,
@@ -88,7 +82,9 @@ def symptom_metrics(
             "f1": f1,
         }
     if per_class:
-        macro_p = sum(float(v["precision"]) for v in per_class.values()) / len(per_class)
+        macro_p = sum(float(v["precision"]) for v in per_class.values()) / len(
+            per_class
+        )
         macro_r = sum(float(v["recall"]) for v in per_class.values()) / len(per_class)
         macro_f1 = sum(float(v["f1"]) for v in per_class.values()) / len(per_class)
     else:
@@ -168,17 +164,9 @@ def classification_metrics(
         if per_class
         else 0.0
     )
-    micro_p, micro_r, micro_f1 = precision_recall_f1(
-        total_tp, total_fp, total_fn
-    )
+    micro_p, micro_r, micro_f1 = precision_recall_f1(total_tp, total_fp, total_fn)
     accuracy = safe_divide(
-        float(
-            sum(
-                1
-                for g, p in zip(gold_labels, pred_labels, strict=True)
-                if g == p
-            )
-        ),
+        float(sum(1 for g, p in zip(gold_labels, pred_labels, strict=True) if g == p)),
         float(n),
     )
     return {
@@ -220,7 +208,9 @@ def age_metrics(
     """Age exact accuracy with explicit null / present subsets."""
     _validate_alignment(gold, pred)
     n = len(gold)
-    exact = sum(1 for g, p in zip(gold, pred, strict=True) if g.age_years == p.age_years)
+    exact = sum(
+        1 for g, p in zip(gold, pred, strict=True) if g.age_years == p.age_years
+    )
     present = [
         (g.age_years, p.age_years)
         for g, p in zip(gold, pred, strict=True)
@@ -299,8 +289,7 @@ def missing_field_metrics(
     n = len(gold)
     exact = 0
     per_key: dict[str, dict[str, int | float]] = {
-        key: {"correct": 0, "total": 0, "accuracy": 0.0}
-        for key in MISSING_FIELD_KEYS
+        key: {"correct": 0, "total": 0, "accuracy": 0.0} for key in MISSING_FIELD_KEYS
     }
     total_correct = 0
     total_checks = 0
@@ -317,16 +306,14 @@ def missing_field_metrics(
                 bucket["correct"] = int(bucket["correct"]) + 1
                 total_correct += 1
             total_checks += 1
-    for key, bucket in per_key.items():
+    for bucket in per_key.values():
         bucket["accuracy"] = safe_divide(
             float(int(bucket["correct"])), float(int(bucket["total"]))
         )
     return {
         "n": n,
         "exact_accuracy": safe_divide(float(exact), float(n)),
-        "field_accuracy": safe_divide(
-            float(total_correct), float(total_checks)
-        ),
+        "field_accuracy": safe_divide(float(total_correct), float(total_checks)),
         "per_field": per_key,
     }
 

@@ -175,7 +175,7 @@ SYMPTOM_NEGATION_SUFFIX_RE = re.compile(
     r"^\s*(?:(?:is|are|was|were|seems?|appears?)\s+)?"
     r"(?:not\s+present|absent|negative|none|no|"
     r"হচ্ছে\s+না|করছে\s+না|লাগছে\s+না|হয়\s+নি|হয়নি|"
-    r"নেই|নাই|না|নয়|নয়|নি)(?!\w)",
+    r"নেই|নাই|না|নয়|নয়|নি|nei|nai|na|noy|noi)(?!\w)",
     re.IGNORECASE,
 )
 
@@ -260,9 +260,7 @@ NEGATED_NORMAL_BREATHING_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"breathing\s+(?:is\s+)?not\s+normal)\b",
         re.I,
     ),
-    re.compile(
-        r"(?:শ্বাস(?:-প্রশ্বাস)?\s*(?:স্বাভাবিক|ঠিক(?:\s*আছে)?)\s*(?:না|নয়|নয়|নেই|নাই))"
-    ),
+    re.compile(r"(?:শ্বাস(?:-প্রশ্বাস)?\s*(?:স্বাভাবিক|ঠিক(?:\s*আছে)?)\s*(?:না|নয়|নয়|নেই|নাই))"),
     re.compile(
         r"\b(?:shash(?:\s+proshash)?\s+(?:normal|thik(?:\s+ache)?)\s+"
         r"(?:na|noy|nai|nei))\b",
@@ -347,9 +345,7 @@ def _ascii_bounded_pattern(phrase: str) -> re.Pattern[str]:
     return re.compile(escaped, re.IGNORECASE)
 
 
-def _find_phrase_spans(
-    text: str, phrases: Iterable[str]
-) -> list[tuple[int, int, str]]:
+def _find_phrase_spans(text: str, phrases: Iterable[str]) -> list[tuple[int, int, str]]:
     """Find non-overlapping phrase spans in ``text``; returns (start, end, phrase)."""
     spans: list[tuple[int, int, str]] = []
     for phrase in sorted(set(phrases), key=len, reverse=True):
@@ -442,15 +438,11 @@ def _extract_symptoms(text: str) -> tuple[list[str], list[str]]:
 def _extract_consciousness(text: str) -> tuple[Consciousness, list[str]]:
     errors: list[str] = []
     working = text
-    negated_unconscious_spans = _pattern_matches(
-        working, NEGATED_UNCONSCIOUS_PATTERNS
-    )
+    negated_unconscious_spans = _pattern_matches(working, NEGATED_UNCONSCIOUS_PATTERNS)
     conscious_cue = bool(negated_unconscious_spans)
     working = _mask_spans(working, negated_unconscious_spans)
 
-    negated_conscious_spans = _pattern_matches(
-        working, NEGATED_CONSCIOUS_PATTERNS
-    )
+    negated_conscious_spans = _pattern_matches(working, NEGATED_CONSCIOUS_PATTERNS)
     unconscious_cue = bool(negated_conscious_spans)
     working = _mask_spans(working, negated_conscious_spans)
 
@@ -477,9 +469,7 @@ def _extract_breathing(text: str) -> tuple[Breathing, list[str]]:
     difficult_cue = False
     absent_cue = False
 
-    negated_difficult = _pattern_matches(
-        working, NEGATED_DIFFICULT_BREATHING_PATTERNS
-    )
+    negated_difficult = _pattern_matches(working, NEGATED_DIFFICULT_BREATHING_PATTERNS)
     if negated_difficult:
         normal_cue = True
         working = _mask_spans(working, negated_difficult)
@@ -489,16 +479,12 @@ def _extract_breathing(text: str) -> tuple[Breathing, list[str]]:
         difficult_cue = True
         working = _mask_spans(working, negated_normal)
 
-    absent_spans = _pattern_matches(
-        working, POSITIVE_ABSENT_BREATHING_PATTERNS
-    )
+    absent_spans = _pattern_matches(working, POSITIVE_ABSENT_BREATHING_PATTERNS)
     if absent_spans:
         absent_cue = True
         working = _mask_spans(working, absent_spans)
 
-    difficult_spans = _pattern_matches(
-        working, POSITIVE_DIFFICULT_BREATHING_PATTERNS
-    )
+    difficult_spans = _pattern_matches(working, POSITIVE_DIFFICULT_BREATHING_PATTERNS)
     if difficult_spans:
         difficult_cue = True
         working = _mask_spans(working, difficult_spans)
@@ -524,9 +510,7 @@ def _extract_age(text: str) -> tuple[int | None, list[str]]:
     values: set[int] = set()
     for pattern in AGE_PATTERNS:
         for match in pattern.finditer(text):
-            raw = next(
-                (group for group in match.groups() if group is not None), None
-            )
+            raw = next((group for group in match.groups() if group is not None), None)
             if raw is None:
                 continue
             value = int(raw)
@@ -567,9 +551,7 @@ def _has_uncertainty(text: str) -> bool:
     return any(pattern.search(text) is not None for pattern in UNCERTAINTY_PATTERNS)
 
 
-def extract_fields(
-    text: str, *, aliases_path: Path | None = None
-) -> ExtractionResult:
+def extract_fields(text: str, *, aliases_path: Path | None = None) -> ExtractionResult:
     """Deterministically extract structured patient fields from emergency text."""
     normalized = normalize_for_matching(text)
     aliases = load_location_aliases(aliases_path or DEFAULT_ALIASES_PATH)

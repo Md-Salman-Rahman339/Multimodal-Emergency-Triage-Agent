@@ -294,8 +294,9 @@ def test_real_model_not_run_and_never_leaks_api_key(
     )
     readiness = check_real_llm_readiness(settings)
     assert readiness.has_api_key is True
-    assert readiness.has_llm_module_adapter is False
-    assert readiness.ready is False
+    # Member 2 now provides src/triage/llm; readiness is satisfied by config alone.
+    assert readiness.has_llm_module_adapter is True
+    assert readiness.ready is True
     assert secret_val not in readiness.model_dump_json()
 
     report = run_rag_vs_llm_experiment(llm_client=None, settings=settings)
