@@ -1,3 +1,554 @@
-"""Generate synthetic academic triage scenarios."""
+"""Deterministic synthetic emergency scenario generator (Member 2).
 
-# TODO(owner)
+Generates multilingual (Bangla, Banglish, English) synthetic emergency intake
+descriptions for the seven project categories, together with gold ``PatientFields``
+labels and split metadata. The generator is deterministic for a fixed seed and
+never uses real patient data.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import random
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ALIASES_PATH = REPO_ROOT / "data" / "graph" / "location_aliases.json"
+DEFAULT_OUT_DIR = REPO_ROOT / "data" / "scenarios"
+DEFAULT_SEED = 20261228
+DEFAULT_COUNT = 200
+
+CATEGORIES: tuple[str, ...] = (
+    "road_accident",
+    "cardiac",
+    "breathing",
+    "injury",
+    "unconscious",
+    "minor",
+    "incomplete",
+)
+LANGUAGES: tuple[str, ...] = ("bangla", "banglish", "english")
+SPLITS: tuple[str, ...] = ("dev", "validation", "test")
+
+SYMPTOM_CODES: tuple[str, ...] = (
+    "chest_pain",
+    "breathing_difficulty",
+    "bleeding",
+    "fracture",
+    "burn",
+    "fever",
+    "headache",
+    "dizziness",
+    "vomiting",
+    "seizure",
+    "poisoning",
+    "allergic_reaction",
+    "abdominal_pain",
+    "weakness",
+)
+CATEGORY_SYMPTOMS: dict[str, tuple[str, ...]] = {
+    "road_accident": ("bleeding", "fracture", "headache", "weakness"),
+    "cardiac": ("chest_pain", "breathing_difficulty", "dizziness", "weakness"),
+    "breathing": ("breathing_difficulty", "chest_pain", "fever"),
+    "injury": ("bleeding", "fracture", "burn", "abdominal_pain"),
+    "unconscious": ("headache", "seizure", "weakness", "breathing_difficulty"),
+    "minor": ("fever", "headache", "vomiting", "abdominal_pain", "weakness"),
+    "incomplete": ("fever", "weakness", "headache", "dizziness"),
+}
+AGE_VALUES: tuple[int | None, ...] = (
+    None,
+    5,
+    12,
+    18,
+    25,
+    34,
+    45,
+    52,
+    58,
+    65,
+    72,
+    80,
+    91,
+)
+
+SYMPTOM_PHRASES: dict[str, dict[str, str]] = {
+    "bangla": {
+        "chest_pain": "বুকে ব্যথা",
+        "breathing_difficulty": "শ্বাস নিতে কষ্ট",
+        "bleeding": "রক্তপাত হচ্ছে",
+        "fracture": "হাড় ভেঙেছে",
+        "burn": "পুড়ে গেছে",
+        "fever": "জ্বর আছে",
+        "headache": "মাথাব্যথা",
+        "dizziness": "মাথা ঘুরছে",
+        "vomiting": "বমি হচ্ছে",
+        "seizure": "খিঁচুনি হচ্ছে",
+        "poisoning": "বিষ খেয়েছে",
+        "allergic_reaction": "অ্যালার্জি হচ্ছে",
+        "abdominal_pain": "পেটে ব্যথা",
+        "weakness": "দুর্বলতা",
+    },
+    "banglish": {
+        "chest_pain": "buke byatha",
+        "breathing_difficulty": "shash nite koshto",
+        "bleeding": "rokto pot hocche",
+        "fracture": "har bhengeche",
+        "burn": "pure geche",
+        "fever": "jor ache",
+        "headache": "matha byatha",
+        "dizziness": "matha ghurche",
+        "vomiting": "bomi hocche",
+        "seizure": "khincuni hocche",
+        "poisoning": "bish kheyche",
+        "allergic_reaction": "allergy hocche",
+        "abdominal_pain": "pete byatha",
+        "weakness": "durbalota",
+    },
+    "english": {
+        "chest_pain": "chest pain",
+        "breathing_difficulty": "difficulty breathing",
+        "bleeding": "bleeding",
+        "fracture": "fracture",
+        "burn": "burn injury",
+        "fever": "fever",
+        "headache": "headache",
+        "dizziness": "dizziness",
+        "vomiting": "vomiting",
+        "seizure": "seizure",
+        "poisoning": "poisoning",
+        "allergic_reaction": "allergic reaction",
+        "abdominal_pain": "abdominal pain",
+        "weakness": "weakness",
+    },
+}
+
+
+@dataclass(frozen=True)
+class TemplateFamily:
+    """One synthetic template family; families never cross dataset splits."""
+
+    family_id: str
+    category: str
+    language_variant: str
+    templates: tuple[str, ...]
+    style: str = "explicit"
+
+
+@dataclass
+class ScenarioRecord:
+    """Serializable scenario record with gold labels."""
+
+    scenario_id: str
+    template_family: str
+    split: str
+    category: str
+    language_variant: str
+    text: str
+    gold: dict[str, Any]
+    notes: str | None = None
+    synthetic: bool = True
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "scenario_id": self.scenario_id,
+            "template_family": self.template_family,
+            "split": self.split,
+            "category": self.category,
+            "language_variant": self.language_variant,
+            "text": self.text,
+            "gold": self.gold,
+            "notes": self.notes,
+            "synthetic": True,
+        }
+        if self.metadata:
+            payload["metadata"] = self.metadata
+        return payload
+
+
+def _load_aliases(path: Path = ALIASES_PATH) -> dict[str, list[str]]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    aliases: dict[str, list[str]] = {}
+    for alias, node_id in payload["aliases"].items():
+        cleaned = str(alias).strip()
+        if cleaned:
+            aliases.setdefault(str(node_id), []).append(cleaned)
+    return aliases
+
+
+def _has_bangla(text: str) -> bool:
+    return any("\u0980" <= ch <= "\u09ff" for ch in text)
+
+
+def _aliases_for_language(
+    aliases_by_node: dict[str, list[str]], language: str
+) -> list[str]:
+    result: list[str] = []
+    for node_aliases in aliases_by_node.values():
+        for alias in node_aliases:
+            if language == "bangla" and _has_bangla(alias):
+                result.append(alias)
+            elif language in {"banglish", "english"} and not _has_bangla(alias):
+                result.append(alias)
+    return sorted(set(result))
+
+
+def _bangla_digits(number: int) -> str:
+    digits = "০১২৩৪৫৬৭৮৯"
+    return "".join(digits[int(ch)] for ch in str(number))
+
+
+def _age_clause(language: str, age: int | None) -> str:
+    if age is None:
+        if language == "bangla":
+            return "বয়স জানা নেই"
+        if language == "banglish":
+            return "boyosh jana nei"
+        return "age is unknown"
+    if language == "bangla":
+        return f"বয়স {_bangla_digits(age)} বছর"
+    if language == "banglish":
+        return f"boyosh {age} bochor"
+    return f"{age} years old"
+
+
+def _consciousness_clause(
+    language: str, consciousness: str, *, negate: bool = False
+) -> str:
+    """Render a clause whose truth value equals ``consciousness``.
+
+    When ``negate`` is true the opposite state is negated (for example
+    ``not unconscious`` truthfully expresses ``conscious``).
+    """
+    if consciousness == "unknown":
+        return ""
+    expressed = consciousness
+    if negate:
+        expressed = "conscious" if consciousness == "unconscious" else "unconscious"
+    if language == "bangla":
+        if expressed == "unconscious":
+            return "রোগী অচেতন নয়" if negate else "রোগী অচেতন"
+        return "রোগী সচেতন নন" if negate else "রোগী সচেতন"
+    if language == "banglish":
+        if expressed == "unconscious":
+            return "rogir ogyan na" if negate else "rogir ogyan"
+        return "rogir socheton na" if negate else "rogir socheton"
+    if expressed == "unconscious":
+        return (
+            "the patient is not unconscious"
+            if negate
+            else "the patient is unconscious"
+        )
+    return (
+        "the patient is not conscious" if negate else "the patient is conscious"
+    )
+
+
+def _breathing_clause(
+    language: str, breathing: str, *, negate: bool = False
+) -> str:
+    """Render a breathing clause whose truth value equals ``breathing``."""
+    if breathing == "unknown":
+        return ""
+    if not negate:
+        if language == "bangla":
+            return {
+                "normal": "শ্বাস স্বাভাবিক",
+                "difficult": "শ্বাস নিতে কষ্ট হচ্ছে",
+                "absent": "শ্বাস নেই",
+            }[breathing]
+        if language == "banglish":
+            return {
+                "normal": "shash normal",
+                "difficult": "shash nite koshto hocche",
+                "absent": "shash nei",
+            }[breathing]
+        return {
+            "normal": "breathing is normal",
+            "difficult": "has difficulty breathing",
+            "absent": "is not breathing",
+        }[breathing]
+    # Negated expression of the opposite state (used only for normal/difficult).
+    if breathing == "normal":
+        if language == "bangla":
+            return "শ্বাস নিতে কষ্ট হচ্ছে না"
+        if language == "banglish":
+            return "shash nite koshto hocche na"
+        return "no difficulty breathing"
+    if breathing == "difficult":
+        if language == "bangla":
+            return "শ্বাস স্বাভাবিক নয়"
+        if language == "banglish":
+            return "shash normal na"
+        return "breathing is not normal"
+    return _breathing_clause(language, "absent", negate=False)
+
+
+def _symptom_clause(
+    language: str, symptoms: Sequence[str], *, negated: Sequence[str] = ()
+) -> str:
+    phrases = SYMPTOM_PHRASES[language]
+    positive = [phrases[code] for code in symptoms if code not in negated]
+    negative = [phrases[code] for code in negated if code in phrases]
+    parts: list[str] = []
+    if positive:
+        joined = ", ".join(positive)
+        if language == "bangla":
+            parts.append(f"রোগীর {joined}")
+        elif language == "banglish":
+            parts.append(f"rogir {joined}")
+        else:
+            parts.append(f"the patient has {joined}")
+    if negative:
+        joined = ", ".join(negative)
+        if language == "bangla":
+            parts.append(f"{joined} নেই")
+        elif language == "banglish":
+            parts.append(f"{joined} nei")
+        else:
+            parts.append(f"no {joined}")
+    return " এবং ".join(parts) if language == "bangla" else ". ".join(parts)
+
+
+def _default_family_templates(language: str, category: str) -> tuple[str, ...]:
+    if language == "bangla":
+        return (
+            "{location} এলাকায় {age_clause}। {symptom_clause}। "
+            "{consciousness_clause}। {breathing_clause}।",
+            "{location}-এ একজন রোগীর কথা বলা হচ্ছে। {symptom_clause}। "
+            "{age_clause}। {consciousness_clause}। {breathing_clause}।",
+        )
+    if language == "banglish":
+        return (
+            "{location} e {age_clause}. {symptom_clause}. "
+            "{consciousness_clause}. {breathing_clause}.",
+            "{location} theke ekjon rogir obostha. {symptom_clause}. "
+            "{age_clause}. {consciousness_clause}. {breathing_clause}.",
+        )
+    return (
+        "Emergency report from {location}. {age_clause}. {symptom_clause}. "
+        "{consciousness_clause}. {breathing_clause}.",
+        "Caller reports a patient at {location}. {symptom_clause}. "
+        "{age_clause}. {consciousness_clause}. {breathing_clause}.",
+    )
+
+
+def build_template_families() -> list[TemplateFamily]:
+    """Build deterministic template families for all categories and languages."""
+    families: list[TemplateFamily] = []
+    for category in CATEGORIES:
+        for language in LANGUAGES:
+            templates = _default_family_templates(language, category)
+            for index, template in enumerate(templates, start=1):
+                families.append(
+                    TemplateFamily(
+                        family_id=f"{category}_{language}_v{index}",
+                        category=category,
+                        language_variant=language,
+                        templates=(template,),
+                    )
+                )
+    return families
+
+
+def _compute_missing_fields(gold: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
+    if gold["location_text"] is None and gold["location_node_id"] is None:
+        missing.append("location")
+    if not gold["reported_symptoms"]:
+        missing.append("reported_symptoms")
+    if gold["age_years"] is None:
+        missing.append("age_years")
+    if gold["consciousness"] == "unknown":
+        missing.append("consciousness")
+    if gold["breathing"] == "unknown":
+        missing.append("breathing")
+    return missing
+
+
+def _render_family(
+    family: TemplateFamily,
+    rng: random.Random,
+    *,
+    aliases_by_node: dict[str, list[str]],
+    scenario_index: int,
+) -> ScenarioRecord:
+    language = family.language_variant
+    category = family.category
+    alias_pool = _aliases_for_language(aliases_by_node, language)
+    location_alias = alias_pool[rng.randrange(len(alias_pool))]
+    location_node_id = next(
+        node
+        for node, node_aliases in aliases_by_node.items()
+        if location_alias in node_aliases
+    )
+
+    age = AGE_VALUES[rng.randrange(len(AGE_VALUES))]
+    all_symptoms = CATEGORY_SYMPTOMS[category]
+    symptom_count = rng.randint(0 if category == "incomplete" else 1, min(2, len(all_symptoms)))
+    symptoms = sorted(
+        rng.sample(list(all_symptoms), k=symptom_count),
+        key=SYMPTOM_CODES.index,
+    )
+
+    consciousness = "unknown"
+    breathing = "unknown"
+    if category == "unconscious":
+        consciousness = "unconscious"
+    elif rng.random() < 0.55:
+        consciousness = rng.choice(["conscious", "unconscious"])
+    if category == "breathing":
+        breathing = rng.choice(["difficult", "absent"])
+    elif rng.random() < 0.55:
+        breathing = rng.choice(["normal", "difficult", "absent"])
+
+    negate_consciousness = False
+    negate_breathing = False
+    negated_symptoms: list[str] = []
+    if symptoms and rng.random() < 0.12:
+        negated_symptoms = [symptoms[0]]
+        symptoms = symptoms[1:]
+    if negated_symptoms and not symptoms:
+        # Ensure a negated statement still has a reference symptom in gold text.
+        symptoms = [negated_symptoms[0]]
+        negated_symptoms = []
+    if consciousness != "unknown" and rng.random() < 0.15:
+        negate_consciousness = True
+    if breathing in {"normal", "difficult"} and rng.random() < 0.15:
+        negate_breathing = True
+
+    template = family.templates[scenario_index % len(family.templates)]
+    text = template.format(
+        location=location_alias,
+        age_clause=_age_clause(language, age),
+        symptom_clause=_symptom_clause(
+            language, symptoms, negated=negated_symptoms
+        ),
+        consciousness_clause=_consciousness_clause(
+            language, consciousness, negate=negate_consciousness
+        ),
+        breathing_clause=_breathing_clause(
+            language, breathing, negate=negate_breathing
+        ),
+    )
+    text = re.sub(r"\.\s*\.", ".", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if language == "bangla":
+        text = text.replace(" ।", "।").replace("।।", "।")
+
+    gold: dict[str, Any] = {
+        "location_text": location_alias,
+        "location_node_id": location_node_id,
+        "reported_symptoms": symptoms,
+        "age_years": age,
+        "consciousness": consciousness,
+        "breathing": breathing,
+    }
+    gold["missing_fields"] = _compute_missing_fields(gold)
+    return ScenarioRecord(
+        scenario_id=f"scn-{scenario_index + 1:04d}",
+        template_family=family.family_id,
+        split="dev",
+        category=category,
+        language_variant=language,
+        text=text,
+        gold=gold,
+        notes="synthetic academic scenario",
+    )
+
+
+def generate_scenarios(
+    *,
+    count: int = DEFAULT_COUNT,
+    seed: int = DEFAULT_SEED,
+    aliases_path: Path = ALIASES_PATH,
+) -> list[ScenarioRecord]:
+    """Generate ``count`` deterministic scenarios across all categories/languages."""
+    if count < 1:
+        raise ValueError("count must be >= 1")
+    rng = random.Random(seed)
+    aliases_by_node = _load_aliases(aliases_path)
+    families = build_template_families()
+    records: list[ScenarioRecord] = []
+    seen_texts: set[str] = set()
+    index = 0
+    attempts = 0
+    while len(records) < count and attempts < count * 20:
+        attempts += 1
+        family = families[index % len(families)]
+        record = _render_family(
+            family,
+            rng,
+            aliases_by_node=aliases_by_node,
+            scenario_index=index,
+        )
+        index += 1
+        if record.text in seen_texts:
+            continue
+        seen_texts.add(record.text)
+        records.append(record)
+    if len(records) < count:
+        raise RuntimeError(
+            f"Could only generate {len(records)} unique scenarios out of {count}"
+        )
+    return records
+
+
+def write_scenarios(
+    records: Sequence[ScenarioRecord],
+    out_dir: Path,
+    *,
+    split_name: str = "dev",
+) -> Path:
+    """Write records to one JSONL file under ``out_dir/text``."""
+    text_dir = out_dir / "text"
+    text_dir.mkdir(parents=True, exist_ok=True)
+    path = text_dir / f"{split_name}.jsonl"
+    lines = [
+        json.dumps(record.to_dict(), ensure_ascii=False, sort_keys=True)
+        for record in records
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def split_hash(records: Sequence[ScenarioRecord]) -> str:
+    """Return a stable SHA-256 hash of the serialized records."""
+    hasher = hashlib.sha256()
+    for record in records:
+        hasher.update(
+            json.dumps(record.to_dict(), ensure_ascii=False, sort_keys=True).encode(
+                "utf-8"
+            )
+        )
+        hasher.update(b"\n")
+    return "sha256:" + hasher.hexdigest()
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Generate deterministic synthetic emergency scenarios."
+    )
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
+    parser.add_argument("--count", type=int, default=DEFAULT_COUNT)
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    records = generate_scenarios(count=args.count, seed=args.seed)
+    path = write_scenarios(records, args.out, split_name="dev")
+    print(f"Generated {len(records)} scenarios -> {path}")
+    print(f"seed={args.seed} hash={split_hash(records)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
