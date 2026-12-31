@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from triage.nlp.extractor import LLMExtractor
 from triage.nlp.normalize import (
     ABBREVIATIONS,
     NormalizedText,
@@ -17,6 +18,7 @@ from triage.nlp.regex_extractor import (
 
 __all__ = [
     "ABBREVIATIONS",
+    "LLMExtractor",
     "NormalizedText",
     "RegexExtractor",
     "extract",
