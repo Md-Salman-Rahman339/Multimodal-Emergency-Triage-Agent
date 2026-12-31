@@ -7,11 +7,15 @@ case, punctuation spacing, and abbreviations are canonical before matching.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
-from triage.core.enums import Breathing, Consciousness
+from triage.core.enums import Breathing, Consciousness, ExtractionMethod
+from triage.core.models import ExtractionResult, PatientFields
 from triage.nlp.normalize import normalize_for_matching
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -171,7 +175,7 @@ SYMPTOM_NEGATION_SUFFIX_RE = re.compile(
     r"^\s*(?:(?:is|are|was|were|seems?|appears?)\s+)?"
     r"(?:not\s+present|absent|negative|none|no|"
     r"হচ্ছে\s+না|করছে\s+না|লাগছে\s+না|হয়\s+নি|হয়নি|"
-    r"নেই|নাই|না|নয়|নয়|নি)\b",
+    r"নেই|নাই|না|নয়|নয়|নি)(?!\w)",
     re.IGNORECASE,
 )
 
@@ -384,6 +388,241 @@ def _mask_spans(text: str, spans: Sequence[tuple[int, int]]) -> str:
     return "".join(chars)
 
 
+@lru_cache(maxsize=4)
+def load_location_aliases(
+    aliases_path: Path = DEFAULT_ALIASES_PATH,
+) -> Mapping[str, tuple[str, str]]:
+    """Load normalized alias -> ``(node_id, canonical_alias_key)`` mapping."""
+    if not aliases_path.is_file():
+        return {}
+    payload: Any = json.loads(aliases_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        return {}
+    raw_aliases = payload.get("aliases")
+    if not isinstance(raw_aliases, dict):
+        return {}
+    result: dict[str, tuple[str, str]] = {}
+    for raw_alias, raw_node in raw_aliases.items():
+        alias_key = str(raw_alias).strip()
+        node_id = str(raw_node).strip()
+        if not alias_key or not node_id:
+            continue
+        normalized_alias = normalize_for_matching(alias_key)
+        if normalized_alias:
+            result.setdefault(normalized_alias, (node_id, alias_key))
+    return result
+
+
+def _is_symptom_negated(text: str, start: int, end: int) -> bool:
+    prefix = text[max(0, start - 24) : start]
+    suffix = text[end : end + 32]
+    if SYMPTOM_NEGATION_PREFIX_RE.search(prefix) is not None:
+        return True
+    return SYMPTOM_NEGATION_SUFFIX_RE.match(suffix) is not None
+
+
+def _extract_symptoms(text: str) -> tuple[list[str], list[str]]:
+    selected: list[str] = []
+    errors: list[str] = []
+    for code in SYMPTOM_CODES:
+        positive = False
+        negated = False
+        for start, end, _phrase in _find_phrase_spans(text, SYMPTOM_KEYWORDS[code]):
+            if _is_symptom_negated(text, start, end):
+                negated = True
+            else:
+                positive = True
+        if positive:
+            selected.append(code)
+            if negated:
+                errors.append(f"conflict:symptom:{code}")
+    return selected, errors
+
+
+def _extract_consciousness(text: str) -> tuple[Consciousness, list[str]]:
+    errors: list[str] = []
+    working = text
+    negated_unconscious_spans = _pattern_matches(
+        working, NEGATED_UNCONSCIOUS_PATTERNS
+    )
+    conscious_cue = bool(negated_unconscious_spans)
+    working = _mask_spans(working, negated_unconscious_spans)
+
+    negated_conscious_spans = _pattern_matches(
+        working, NEGATED_CONSCIOUS_PATTERNS
+    )
+    unconscious_cue = bool(negated_conscious_spans)
+    working = _mask_spans(working, negated_conscious_spans)
+
+    unconscious_spans = _pattern_matches(working, POSITIVE_UNCONSCIOUS_PATTERNS)
+    conscious_spans = _pattern_matches(working, POSITIVE_CONSCIOUS_PATTERNS)
+    if unconscious_spans:
+        unconscious_cue = True
+    if conscious_spans:
+        conscious_cue = True
+
+    if unconscious_cue and conscious_cue:
+        errors.append("conflict:consciousness")
+    if unconscious_cue:
+        return Consciousness.UNCONSCIOUS, errors
+    if conscious_cue:
+        return Consciousness.CONSCIOUS, errors
+    return Consciousness.UNKNOWN, errors
+
+
+def _extract_breathing(text: str) -> tuple[Breathing, list[str]]:
+    errors: list[str] = []
+    working = text
+    normal_cue = False
+    difficult_cue = False
+    absent_cue = False
+
+    negated_difficult = _pattern_matches(
+        working, NEGATED_DIFFICULT_BREATHING_PATTERNS
+    )
+    if negated_difficult:
+        normal_cue = True
+        working = _mask_spans(working, negated_difficult)
+
+    negated_normal = _pattern_matches(working, NEGATED_NORMAL_BREATHING_PATTERNS)
+    if negated_normal:
+        difficult_cue = True
+        working = _mask_spans(working, negated_normal)
+
+    absent_spans = _pattern_matches(
+        working, POSITIVE_ABSENT_BREATHING_PATTERNS
+    )
+    if absent_spans:
+        absent_cue = True
+        working = _mask_spans(working, absent_spans)
+
+    difficult_spans = _pattern_matches(
+        working, POSITIVE_DIFFICULT_BREATHING_PATTERNS
+    )
+    if difficult_spans:
+        difficult_cue = True
+        working = _mask_spans(working, difficult_spans)
+
+    normal_spans = _pattern_matches(working, POSITIVE_NORMAL_BREATHING_PATTERNS)
+    if normal_spans:
+        normal_cue = True
+
+    cues = sum(1 for cue in (normal_cue, difficult_cue, absent_cue) if cue)
+    if cues > 1:
+        errors.append("conflict:breathing")
+    if absent_cue:
+        return Breathing.ABSENT, errors
+    if difficult_cue:
+        return Breathing.DIFFICULT, errors
+    if normal_cue:
+        return Breathing.NORMAL, errors
+    return Breathing.UNKNOWN, errors
+
+
+def _extract_age(text: str) -> tuple[int | None, list[str]]:
+    errors: list[str] = []
+    values: set[int] = set()
+    for pattern in AGE_PATTERNS:
+        for match in pattern.finditer(text):
+            raw = next(
+                (group for group in match.groups() if group is not None), None
+            )
+            if raw is None:
+                continue
+            value = int(raw)
+            if not 0 <= value <= 120:
+                errors.append("invalid_age")
+                continue
+            values.add(value)
+    if len(values) > 1:
+        errors.append("conflict:age")
+        return None, errors
+    if len(values) == 1:
+        return next(iter(values)), errors
+    return None, errors
+
+
+def _extract_location(
+    text: str, aliases: Mapping[str, tuple[str, str]]
+) -> tuple[str | None, str | None, list[str]]:
+    matches: list[tuple[int, int, str, str]] = []
+    for normalized_alias, (node_id, alias_key) in aliases.items():
+        pattern = _ascii_bounded_pattern(normalized_alias)
+        match = pattern.search(text)
+        if match is not None:
+            matches.append((match.start(), match.end(), node_id, alias_key))
+    if not matches:
+        return None, None, []
+    # Longest matched normalized alias wins; deterministic tie-break by text span.
+    matches.sort(key=lambda item: (-(item[1] - item[0]), item[0], item[2]))
+    _start, _end, node_id, alias_key = matches[0]
+    errors: list[str] = []
+    distinct_nodes = {item[2] for item in matches}
+    if len(distinct_nodes) > 1:
+        errors.append("conflict:location")
+    return alias_key, node_id, errors
+
+
+def _has_uncertainty(text: str) -> bool:
+    return any(pattern.search(text) is not None for pattern in UNCERTAINTY_PATTERNS)
+
+
+def extract_fields(
+    text: str, *, aliases_path: Path | None = None
+) -> ExtractionResult:
+    """Deterministically extract structured patient fields from emergency text."""
+    normalized = normalize_for_matching(text)
+    aliases = load_location_aliases(aliases_path or DEFAULT_ALIASES_PATH)
+    location_text, location_node_id, location_errors = _extract_location(
+        normalized, aliases
+    )
+    symptoms, symptom_errors = _extract_symptoms(normalized)
+    consciousness, consciousness_errors = _extract_consciousness(normalized)
+    breathing, breathing_errors = _extract_breathing(normalized)
+    age_years, age_errors = _extract_age(normalized)
+    errors: list[str] = []
+    for error in (
+        location_errors
+        + symptom_errors
+        + consciousness_errors
+        + breathing_errors
+        + age_errors
+    ):
+        if error not in errors:
+            errors.append(error)
+    fields = PatientFields(
+        location_text=location_text,
+        location_node_id=location_node_id,
+        reported_symptoms=symptoms,
+        age_years=age_years,
+        consciousness=consciousness,
+        breathing=breathing,
+        extraction_method=ExtractionMethod.REGEX,
+        confidence=None,
+    )
+    return ExtractionResult(
+        fields=fields,
+        raw_output={"uncertainty_detected": _has_uncertainty(normalized)},
+        errors=errors,
+    )
+
+
+def extract(text: str) -> ExtractionResult:
+    """Module-level convenience wrapper matching the regex extractor API."""
+    return extract_fields(text)
+
+
+class RegexExtractor:
+    """Deterministic regex extractor implementing the shared Extractor protocol."""
+
+    def __init__(self, *, aliases_path: Path | None = None) -> None:
+        self._aliases_path = aliases_path or DEFAULT_ALIASES_PATH
+
+    def extract(self, text: str) -> ExtractionResult:
+        """Extract structured fields using normalized keyword and alias maps."""
+        return extract_fields(text, aliases_path=self._aliases_path)
+
+
 __all__ = [
     "AGE_PATTERNS",
     "DEFAULT_ALIASES_PATH",
@@ -403,7 +642,11 @@ __all__ = [
     "UNCERTAINTY_PATTERNS",
     "Breathing",
     "Consciousness",
+    "RegexExtractor",
     "_find_phrase_spans",
     "_mask_spans",
     "_pattern_matches",
+    "extract",
+    "extract_fields",
+    "load_location_aliases",
 ]

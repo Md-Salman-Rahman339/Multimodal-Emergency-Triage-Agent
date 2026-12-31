@@ -8,10 +8,20 @@ from triage.nlp.normalize import (
     normalize_for_matching,
     normalize_text,
 )
+from triage.nlp.regex_extractor import (
+    RegexExtractor,
+    extract,
+    extract_fields,
+    load_location_aliases,
+)
 
 __all__ = [
     "ABBREVIATIONS",
     "NormalizedText",
+    "RegexExtractor",
+    "extract",
+    "extract_fields",
+    "load_location_aliases",
     "normalize_for_matching",
     "normalize_text",
 ]
