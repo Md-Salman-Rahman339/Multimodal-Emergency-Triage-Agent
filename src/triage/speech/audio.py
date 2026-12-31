@@ -1,16 +1,27 @@
-"""Speech input contracts shared by audio preprocessing and ASR adapters.
+"""Audio validation, decoding, preprocessing and ``AudioInput`` contract.
 
-The canonical ``AudioInput`` contract is a mono 16 kHz float32 waveform. The
-implementation of decoding, validation and resampling lives in this module and is
-extended by the Member 2 speech implementation.
+Supports 8/16/24/32-bit PCM WAV decoding with the standard library. Other
+allowlisted formats require the optional ``soundfile`` decoder; if it is not
+installed a typed ``ServiceUnavailableError`` is raised rather than silently
+failing. Processed audio is mono float32 at 16 kHz.
 """
 
 from __future__ import annotations
 
+import io
+import wave
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
+
+from triage.core.exceptions import (
+    PayloadTooLargeError,
+    ServiceUnavailableError,
+    TriageValidationError,
+    UnsupportedMediaTypeError,
+)
 
 TARGET_SAMPLE_RATE = 16000
 MIN_AUDIO_SECONDS = 0.5
@@ -64,6 +75,108 @@ class AudioInput:
             object.__setattr__(self, "duration_sec", expected_duration)
 
 
+def _validate_upload(
+    data: bytes, filename: str, *, max_mb: int, max_seconds: int
+) -> str:
+    if max_mb < 1:
+        raise TriageValidationError("max_mb must be >= 1")
+    if max_seconds < 1:
+        raise TriageValidationError("max_seconds must be >= 1")
+    if not isinstance(data, (bytes, bytearray)):
+        raise TriageValidationError("Audio data must be bytes.")
+    if len(data) == 0:
+        raise TriageValidationError("Audio file must not be empty.")
+    if len(data) > max_mb * 1024 * 1024:
+        raise PayloadTooLargeError(f"Audio upload exceeds {max_mb} MB limit.")
+    suffix = Path(filename or "").suffix.lower()
+    if suffix not in ALLOWED_AUDIO_SUFFIXES:
+        raise UnsupportedMediaTypeError(
+            "Only WAV, MP3, M4A or OGG audio uploads are supported."
+        )
+    return suffix
+
+
+def _decode_wav(
+    data: bytes,
+) -> tuple[NDArray[np.float32], int, int]:
+    """Decode PCM WAV bytes into ``(samples[frames, channels], rate, channels)``."""
+    try:
+        with wave.open(io.BytesIO(data), "rb") as handle:
+            channels = handle.getnchannels()
+            sample_width = handle.getsampwidth()
+            sample_rate = handle.getframerate()
+            frame_count = handle.getnframes()
+            if channels not in {1, 2}:
+                raise TriageValidationError(
+                    f"Unsupported WAV channel count {channels}; only mono/stereo."
+                )
+            if sample_width not in {1, 2, 3, 4}:
+                raise TriageValidationError(
+                    f"Unsupported WAV sample width {sample_width * 8}-bit."
+                )
+            if sample_rate <= 0 or frame_count <= 0:
+                raise TriageValidationError("WAV file contains no audio frames.")
+            raw = handle.readframes(frame_count)
+    except wave.Error as exc:
+        raise TriageValidationError("Invalid WAV audio file.") from exc
+    except EOFError as exc:
+        raise TriageValidationError("Truncated WAV audio file.") from exc
+
+    if sample_width == 1:
+        unsigned = np.frombuffer(raw, dtype=np.uint8).astype(np.float32)
+        floats = (unsigned - 128.0) / 128.0
+    elif sample_width == 2:
+        ints = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+        floats = ints / 32768.0
+    elif sample_width == 3:
+        unsigned = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        ints = unsigned[:, 0] | (unsigned[:, 1] << 8) | (unsigned[:, 2] << 16)
+        signed = np.where(ints >= 0x800000, ints - 0x1000000, ints).astype(np.float32)
+        floats = signed / 8388608.0
+    else:
+        ints32 = np.frombuffer(raw, dtype="<i4").astype(np.float32)
+        floats = ints32 / 2147483648.0
+    expected = frame_count * channels
+    if floats.size < expected:
+        raise TriageValidationError("WAV audio frames were truncated.")
+    frames = floats[:expected].reshape(frame_count, channels)
+    return np.ascontiguousarray(frames, dtype=np.float32), sample_rate, channels
+
+
+def _decode_with_soundfile(
+    data: bytes, suffix: str
+) -> tuple[NDArray[np.float32], int, int]:
+    try:
+        import soundfile  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise ServiceUnavailableError(
+            f"Decoding {suffix} requires the optional 'soundfile' decoder; "
+            "convert audio to WAV or install soundfile."
+        ) from exc
+    try:
+        decoded, sample_rate = soundfile.read(io.BytesIO(data), dtype="float32")
+    except Exception as exc:
+        raise TriageValidationError(f"Could not decode {suffix} audio.") from exc
+    array = np.asarray(decoded, dtype=np.float32)
+    if array.ndim == 1:
+        array = array.reshape(-1, 1)
+    if array.ndim != 2 or array.shape[0] == 0 or array.shape[1] not in {1, 2}:
+        raise TriageValidationError("Decoded audio has an unsupported shape.")
+    if sample_rate <= 0:
+        raise TriageValidationError("Decoded audio has an invalid sample rate.")
+    return np.ascontiguousarray(array, dtype=np.float32), int(sample_rate), int(
+        array.shape[1]
+    )
+
+
+def _decode_audio(
+    data: bytes, suffix: str
+) -> tuple[NDArray[np.float32], int, int]:
+    if suffix == ".wav":
+        return _decode_wav(data)
+    return _decode_with_soundfile(data, suffix)
+
+
 __all__ = [
     "ALLOWED_AUDIO_CONTENT_TYPES",
     "ALLOWED_AUDIO_SUFFIXES",
@@ -72,4 +185,7 @@ __all__ = [
     "MIN_AUDIO_SECONDS",
     "TARGET_SAMPLE_RATE",
     "AudioInput",
+    "_decode_audio",
+    "_decode_wav",
+    "_validate_upload",
 ]
