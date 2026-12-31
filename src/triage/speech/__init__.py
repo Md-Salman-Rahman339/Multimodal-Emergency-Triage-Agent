@@ -13,6 +13,7 @@ from triage.speech.audio import (
     load_audio_file,
     preprocess_audio,
 )
+from triage.speech.whisper_adapter import FasterWhisperAdapter, clear_model_cache
 
 __all__ = [
     "ALLOWED_AUDIO_CONTENT_TYPES",
@@ -22,6 +23,8 @@ __all__ = [
     "MIN_AUDIO_SECONDS",
     "TARGET_SAMPLE_RATE",
     "AudioInput",
+    "FasterWhisperAdapter",
+    "clear_model_cache",
     "load_audio_file",
     "preprocess_audio",
 ]
