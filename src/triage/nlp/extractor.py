@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from triage.core.enums import Breathing, Consciousness, ExtractionMethod
+from triage.core.exceptions import TriageError
 from triage.core.models import ExtractionResult, PatientFields
 from triage.llm.client import LLMClient
 from triage.llm.prompts import (
@@ -21,6 +22,7 @@ from triage.nlp.normalize import normalize_for_matching
 from triage.nlp.regex_extractor import (
     DEFAULT_ALIASES_PATH,
     SYMPTOM_CODES,
+    RegexExtractor,
     extract_fields as regex_extract_fields,
     load_location_aliases,
 )
@@ -154,4 +156,165 @@ class LLMExtractor:
         )
 
 
-__all__ = ["LLMExtractor", "_ground_llm_fields"]
+_CONSCIOUSNESS_SEVERITY: dict[Consciousness, int] = {
+    Consciousness.UNKNOWN: 0,
+    Consciousness.CONSCIOUS: 1,
+    Consciousness.UNCONSCIOUS: 2,
+}
+_BREATHING_SEVERITY: dict[Breathing, int] = {
+    Breathing.UNKNOWN: 0,
+    Breathing.NORMAL: 1,
+    Breathing.DIFFICULT: 2,
+    Breathing.ABSENT: 3,
+}
+
+
+def _merge_consciousness(
+    regex_value: Consciousness,
+    llm_value: Consciousness,
+    errors: list[str],
+) -> Consciousness:
+    if regex_value is Consciousness.UNKNOWN:
+        return llm_value
+    if llm_value is Consciousness.UNKNOWN or llm_value is regex_value:
+        return regex_value
+    errors.append("conflict:consciousness")
+    return (
+        llm_value
+        if _CONSCIOUSNESS_SEVERITY[llm_value] > _CONSCIOUSNESS_SEVERITY[regex_value]
+        else regex_value
+    )
+
+
+def _merge_breathing(
+    regex_value: Breathing, llm_value: Breathing, errors: list[str]
+) -> Breathing:
+    if regex_value is Breathing.UNKNOWN:
+        return llm_value
+    if llm_value is Breathing.UNKNOWN or llm_value is regex_value:
+        return regex_value
+    errors.append("conflict:breathing")
+    return (
+        llm_value
+        if _BREATHING_SEVERITY[llm_value] > _BREATHING_SEVERITY[regex_value]
+        else regex_value
+    )
+
+
+def merge_extraction_results(
+    regex_result: ExtractionResult,
+    llm_result: ExtractionResult,
+    *,
+    aliases_path: Path | None = None,
+) -> ExtractionResult:
+    """Merge regex and LLM results with documented conservative precedence.
+
+    Regex explicit values are preserved; LLM values fill only missing regex values
+    or increase severity with an explicit conflict error; symptoms are unioned in
+    canonical order. Conflicting explicit values are always recorded in ``errors``.
+    """
+    regex = regex_result.fields
+    llm = llm_result.fields
+    errors: list[str] = list(regex_result.errors) + list(llm_result.errors)
+
+    location_text = regex.location_text
+    location_node_id = regex.location_node_id
+    if location_text is None and llm.location_text is not None:
+        location_text = llm.location_text
+        aliases = load_location_aliases(aliases_path or DEFAULT_ALIASES_PATH)
+        mapped = aliases.get(normalize_for_matching(location_text))
+        location_node_id = mapped[0] if mapped is not None else llm.location_node_id
+    elif (
+        location_text is not None
+        and llm.location_text is not None
+        and normalize_for_matching(location_text)
+        != normalize_for_matching(llm.location_text)
+    ):
+        errors.append("conflict:location_text")
+    if (
+        location_node_id is not None
+        and llm.location_node_id is not None
+        and location_node_id != llm.location_node_id
+    ):
+        errors.append("conflict:location_node_id")
+
+    symptoms = set(regex.reported_symptoms) | set(llm.reported_symptoms)
+    ordered_symptoms = [code for code in SYMPTOM_CODES if code in symptoms]
+
+    age_years = regex.age_years
+    if age_years is None:
+        age_years = llm.age_years
+    elif llm.age_years is not None and llm.age_years != age_years:
+        errors.append("conflict:age_years")
+
+    consciousness = _merge_consciousness(
+        regex.consciousness, llm.consciousness, errors
+    )
+    breathing = _merge_breathing(regex.breathing, llm.breathing, errors)
+
+    fields = PatientFields(
+        location_text=location_text,
+        location_node_id=location_node_id,
+        reported_symptoms=ordered_symptoms,
+        age_years=age_years,
+        consciousness=consciousness,
+        breathing=breathing,
+        extraction_method=ExtractionMethod.HYBRID,
+        confidence=None,
+    )
+    return ExtractionResult(
+        fields=fields,
+        raw_output={"regex": regex_result.raw_output, "llm": llm_result.raw_output},
+        errors=_dedupe(errors),
+    )
+
+
+class HybridExtractor:
+    """Regex baseline + validated LLM extraction with deterministic fallback."""
+
+    def __init__(
+        self,
+        llm_client: LLMClient,
+        *,
+        regex_extractor: RegexExtractor | None = None,
+        aliases_path: Path | None = None,
+    ) -> None:
+        self._aliases_path = aliases_path
+        self._regex_extractor = regex_extractor or RegexExtractor(
+            aliases_path=aliases_path
+        )
+        self._llm_extractor = LLMExtractor(
+            llm_client, aliases_path=aliases_path
+        )
+
+    def _fallback_result(
+        self, regex_result: ExtractionResult, exc: Exception
+    ) -> ExtractionResult:
+        code = exc.code if isinstance(exc, TriageError) else "unexpected_error"
+        fields = regex_result.fields.model_copy(
+            update={"extraction_method": ExtractionMethod.HYBRID}
+        )
+        return ExtractionResult(
+            fields=fields,
+            raw_output={"regex": regex_result.raw_output, "llm": None},
+            errors=_dedupe([*regex_result.errors, f"llm_failed:{code}"]),
+        )
+
+    def extract(self, text: str) -> ExtractionResult:
+        """Run regex + LLM and merge with deterministic fallback on LLM failure."""
+        regex_result = self._regex_extractor.extract(text)
+        try:
+            llm_result = self._llm_extractor.extract(text)
+        except Exception as exc:  # deterministic fallback for any provider failure
+            return self._fallback_result(regex_result, exc)
+        return merge_extraction_results(
+            regex_result, llm_result, aliases_path=self._aliases_path
+        )
+
+
+__all__ = [
+    "HybridExtractor",
+    "LLMExtractor",
+    "_ground_llm_fields",
+    "merge_extraction_results",
+]
