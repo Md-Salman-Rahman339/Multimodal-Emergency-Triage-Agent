@@ -419,6 +419,23 @@ def _default_family_templates(language: str, category: str) -> tuple[str, ...]:
     )
 
 
+MINIMAL_TEMPLATES: dict[str, str] = {
+    "bangla": "একজন মানুষ অসুস্থ, বিস্তারিত জানা নেই।",
+    "banglish": "ekjon manush osustho, bistarito jana nei.",
+    "english": "A person is unwell; details are unknown.",
+}
+AMBIGUOUS_TEMPLATES: dict[str, str] = {
+    "bangla": "কেউ বলছে {location} এলাকায় সমস্যা হতে পারে, কিন্তু নিশ্চিত না। কী হয়েছে জানি না।",
+    "banglish": "keu bolche {location} e somossa hote pare, kintu nishchit na. ki hoyeche jani na.",
+    "english": "Someone says there may be a problem at {location}, but it is not certain. What happened is unknown.",
+}
+CONTRADICTORY_TEMPLATES: dict[str, str] = {
+    "bangla": "{location} এলাকায় {age_clause}। রোগী সচেতন এবং অচেতন। {symptom_clause}।",
+    "banglish": "{location} e {age_clause}. Rogi socheton ebong ogyan. {symptom_clause}.",
+    "english": "Report from {location}. {age_clause}. The patient is conscious and unconscious. {symptom_clause}.",
+}
+
+
 def build_template_families() -> list[TemplateFamily]:
     """Build deterministic template families for all categories and languages."""
     families: list[TemplateFamily] = []
@@ -434,6 +451,34 @@ def build_template_families() -> list[TemplateFamily]:
                         templates=(template,),
                     )
                 )
+    for language in LANGUAGES:
+        families.append(
+            TemplateFamily(
+                family_id=f"incomplete_{language}_minimal",
+                category="incomplete",
+                language_variant=language,
+                templates=(MINIMAL_TEMPLATES[language],),
+                style="incomplete",
+            )
+        )
+        families.append(
+            TemplateFamily(
+                family_id=f"incomplete_{language}_ambiguous",
+                category="incomplete",
+                language_variant=language,
+                templates=(AMBIGUOUS_TEMPLATES[language],),
+                style="ambiguous",
+            )
+        )
+        families.append(
+            TemplateFamily(
+                family_id=f"unconscious_{language}_contradictory",
+                category="unconscious",
+                language_variant=language,
+                templates=(CONTRADICTORY_TEMPLATES[language],),
+                style="contradictory",
+            )
+        )
     return families
 
 
@@ -462,14 +507,17 @@ def _render_family(
     language = family.language_variant
     category = family.category
     alias_pool = _aliases_for_language(aliases_by_node, language)
-    location_alias = alias_pool[rng.randrange(len(alias_pool))]
-    location_node_id = next(
-        node
-        for node, node_aliases in aliases_by_node.items()
-        if location_alias in node_aliases
+    location_alias: str | None = alias_pool[rng.randrange(len(alias_pool))]
+    location_node_id: str | None = next(
+        (
+            node
+            for node, node_aliases in aliases_by_node.items()
+            if location_alias in node_aliases
+        ),
+        None,
     )
 
-    age = AGE_VALUES[rng.randrange(len(AGE_VALUES))]
+    age: int | None = AGE_VALUES[rng.randrange(len(AGE_VALUES))]
     all_symptoms = CATEGORY_SYMPTOMS[category]
     symptom_count = rng.randint(0 if category == "incomplete" else 1, min(2, len(all_symptoms)))
     symptoms = sorted(
@@ -503,9 +551,34 @@ def _render_family(
     if breathing in {"normal", "difficult"} and rng.random() < 0.15:
         negate_breathing = True
 
+    if family.style == "incomplete":
+        location_alias = None
+        location_node_id = None
+        age = None
+        symptoms = []
+        consciousness = "unknown"
+        breathing = "unknown"
+        negate_consciousness = False
+        negate_breathing = False
+        negated_symptoms = []
+    elif family.style == "ambiguous":
+        age = None
+        symptoms = []
+        consciousness = "unknown"
+        breathing = "unknown"
+        negate_consciousness = False
+        negate_breathing = False
+        negated_symptoms = []
+    elif family.style == "contradictory":
+        consciousness = "unconscious"
+        breathing = "unknown"
+        negate_consciousness = False
+        negate_breathing = False
+        negated_symptoms = []
+
     template = family.templates[scenario_index % len(family.templates)]
     text = template.format(
-        location=location_alias,
+        location=location_alias if location_alias is not None else "",
         age_clause=_age_clause(language, age),
         symptom_clause=_symptom_clause(
             language, symptoms, rng, negated=negated_symptoms
