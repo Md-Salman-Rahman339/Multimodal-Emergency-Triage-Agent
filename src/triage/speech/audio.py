@@ -177,6 +177,93 @@ def _decode_audio(
     return _decode_with_soundfile(data, suffix)
 
 
+def _to_mono(frames: NDArray[np.float32]) -> NDArray[np.float32]:
+    if frames.ndim != 2:
+        raise TriageValidationError("Decoded audio must be a 2D frames array.")
+    if frames.shape[1] == 1:
+        return np.ascontiguousarray(frames[:, 0], dtype=np.float32)
+    mixed = np.mean(frames, axis=1)
+    return np.ascontiguousarray(mixed, dtype=np.float32)
+
+
+def _resample_to_target(
+    samples: NDArray[np.float32],
+    source_rate: int,
+    target_rate: int = TARGET_SAMPLE_RATE,
+) -> NDArray[np.float32]:
+    if source_rate <= 0:
+        raise TriageValidationError("Source sample rate must be positive.")
+    if source_rate == target_rate:
+        return np.ascontiguousarray(samples, dtype=np.float32)
+    if samples.shape[0] == 0:
+        return np.zeros(0, dtype=np.float32)
+    if samples.shape[0] == 1:
+        target_len = max(1, int(round(target_rate / float(source_rate))))
+        return np.full(target_len, samples[0], dtype=np.float32)
+    duration_sec = samples.shape[0] / float(source_rate)
+    target_length = max(1, int(round(duration_sec * target_rate)))
+    old_positions = np.arange(samples.shape[0], dtype=np.float64) / float(source_rate)
+    new_positions = np.arange(target_length, dtype=np.float64) / float(target_rate)
+    resampled = np.interp(
+        new_positions, old_positions, samples.astype(np.float64)
+    )
+    return np.ascontiguousarray(resampled, dtype=np.float32)
+
+
+def preprocess_audio(
+    data: bytes,
+    filename: str,
+    *,
+    max_mb: int = DEFAULT_MAX_UPLOAD_MB,
+    max_seconds: int = DEFAULT_MAX_AUDIO_SECONDS,
+) -> AudioInput:
+    """Validate, decode, mono-mix, resample to 16 kHz and return ``AudioInput``."""
+    suffix = _validate_upload(data, filename, max_mb=max_mb, max_seconds=max_seconds)
+    frames, sample_rate, _channels = _decode_audio(data, suffix)
+    mono = _to_mono(frames)
+    resampled = _resample_to_target(mono, sample_rate, TARGET_SAMPLE_RATE)
+    if resampled.size == 0:
+        raise TriageValidationError("Audio contains no samples.")
+    if not bool(np.all(np.isfinite(resampled))):
+        raise TriageValidationError("Audio contains non-finite samples.")
+    duration_sec = resampled.shape[0] / float(TARGET_SAMPLE_RATE)
+    if duration_sec < MIN_AUDIO_SECONDS:
+        raise TriageValidationError(
+            f"Audio is too short ({duration_sec:.2f}s); minimum is "
+            f"{MIN_AUDIO_SECONDS:.1f}s."
+        )
+    if duration_sec > float(max_seconds):
+        raise TriageValidationError(
+            f"Audio duration {duration_sec:.2f}s exceeds {max_seconds}s limit."
+        )
+    clipped = np.clip(resampled, -1.0, 1.0).astype(np.float32)
+    return AudioInput(
+        samples=np.ascontiguousarray(clipped, dtype=np.float32),
+        sample_rate=TARGET_SAMPLE_RATE,
+        duration_sec=duration_sec,
+    )
+
+
+def load_audio_file(
+    path: str | Path,
+    *,
+    max_mb: int = DEFAULT_MAX_UPLOAD_MB,
+    max_seconds: int = DEFAULT_MAX_AUDIO_SECONDS,
+) -> AudioInput:
+    """Read an audio file from disk and preprocess it with typed validation."""
+    audio_path = Path(path)
+    if not audio_path.is_file():
+        raise TriageValidationError(f"Audio file not found: {audio_path.name}")
+    if audio_path.stat().st_size > max_mb * 1024 * 1024:
+        raise PayloadTooLargeError(f"Audio upload exceeds {max_mb} MB limit.")
+    return preprocess_audio(
+        audio_path.read_bytes(),
+        audio_path.name,
+        max_mb=max_mb,
+        max_seconds=max_seconds,
+    )
+
+
 __all__ = [
     "ALLOWED_AUDIO_CONTENT_TYPES",
     "ALLOWED_AUDIO_SUFFIXES",
@@ -187,5 +274,9 @@ __all__ = [
     "AudioInput",
     "_decode_audio",
     "_decode_wav",
+    "_resample_to_target",
+    "_to_mono",
     "_validate_upload",
+    "load_audio_file",
+    "preprocess_audio",
 ]

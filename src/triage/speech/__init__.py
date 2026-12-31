@@ -10,6 +10,8 @@ from triage.speech.audio import (
     MIN_AUDIO_SECONDS,
     TARGET_SAMPLE_RATE,
     AudioInput,
+    load_audio_file,
+    preprocess_audio,
 )
 
 __all__ = [
@@ -20,4 +22,6 @@ __all__ = [
     "MIN_AUDIO_SECONDS",
     "TARGET_SAMPLE_RATE",
     "AudioInput",
+    "load_audio_file",
+    "preprocess_audio",
 ]
