@@ -12,7 +12,7 @@ Responsibilities (M2-11):
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from triage.core.enums import Breathing, Consciousness
@@ -282,6 +282,157 @@ def location_metrics(
     }
 
 
+MISSING_FIELD_KEYS: tuple[str, ...] = (
+    "location",
+    "reported_symptoms",
+    "age_years",
+    "consciousness",
+    "breathing",
+)
+
+
+def missing_field_metrics(
+    gold: Sequence[PatientFields], pred: Sequence[PatientFields]
+) -> dict[str, Any]:
+    """Evaluate canonical ``missing_fields`` detection with per-key accuracy."""
+    _validate_alignment(gold, pred)
+    n = len(gold)
+    exact = 0
+    per_key: dict[str, dict[str, int | float]] = {
+        key: {"correct": 0, "total": 0, "accuracy": 0.0}
+        for key in MISSING_FIELD_KEYS
+    }
+    total_correct = 0
+    total_checks = 0
+    for gold_fields, pred_fields in zip(gold, pred, strict=True):
+        gold_missing = set(gold_fields.missing_fields)
+        pred_missing = set(pred_fields.missing_fields)
+        if gold_missing == pred_missing:
+            exact += 1
+        for key in MISSING_FIELD_KEYS:
+            is_correct = (key in gold_missing) == (key in pred_missing)
+            bucket = per_key[key]
+            bucket["total"] = int(bucket["total"]) + 1
+            if is_correct:
+                bucket["correct"] = int(bucket["correct"]) + 1
+                total_correct += 1
+            total_checks += 1
+    for key, bucket in per_key.items():
+        bucket["accuracy"] = safe_divide(
+            float(int(bucket["correct"])), float(int(bucket["total"]))
+        )
+    return {
+        "n": n,
+        "exact_accuracy": safe_divide(float(exact), float(n)),
+        "field_accuracy": safe_divide(
+            float(total_correct), float(total_checks)
+        ),
+        "per_field": per_key,
+    }
+
+
+def fabricated_value_metrics(
+    gold: Sequence[PatientFields], pred: Sequence[PatientFields]
+) -> dict[str, Any]:
+    """Measure predicted values unsupported by gold (fabricated-value rate).
+
+    Denominator: total predicted non-missing values across age, consciousness,
+    breathing, location text/node and individual predicted symptoms. A prediction
+    is fabricated when the gold value is missing/unknown (or the predicted symptom
+    code is absent from gold). Zero predictions yields rate 0.0.
+    """
+    _validate_alignment(gold, pred)
+    by_field: dict[str, int] = {
+        "age_years": 0,
+        "consciousness": 0,
+        "breathing": 0,
+        "location_text": 0,
+        "location_node_id": 0,
+        "reported_symptoms": 0,
+    }
+    predicted_total = 0
+    fabricated_total = 0
+    for gold_fields, pred_fields in zip(gold, pred, strict=True):
+        if pred_fields.age_years is not None:
+            predicted_total += 1
+            if gold_fields.age_years is None:
+                by_field["age_years"] += 1
+                fabricated_total += 1
+        if pred_fields.consciousness is not Consciousness.UNKNOWN:
+            predicted_total += 1
+            if gold_fields.consciousness is Consciousness.UNKNOWN:
+                by_field["consciousness"] += 1
+                fabricated_total += 1
+        if pred_fields.breathing is not Breathing.UNKNOWN:
+            predicted_total += 1
+            if gold_fields.breathing is Breathing.UNKNOWN:
+                by_field["breathing"] += 1
+                fabricated_total += 1
+        if pred_fields.location_text is not None:
+            predicted_total += 1
+            if gold_fields.location_text is None:
+                by_field["location_text"] += 1
+                fabricated_total += 1
+        if pred_fields.location_node_id is not None:
+            predicted_total += 1
+            if gold_fields.location_node_id is None:
+                by_field["location_node_id"] += 1
+                fabricated_total += 1
+        gold_symptoms = set(gold_fields.reported_symptoms)
+        for code in pred_fields.reported_symptoms:
+            predicted_total += 1
+            if code not in gold_symptoms:
+                by_field["reported_symptoms"] += 1
+                fabricated_total += 1
+    return {
+        "fabricated_count": fabricated_total,
+        "predicted_value_count": predicted_total,
+        "rate": safe_divide(float(fabricated_total), float(predicted_total)),
+        "by_field": by_field,
+    }
+
+
+def _exact_match(gold_fields: PatientFields, pred_fields: PatientFields) -> bool:
+    return (
+        gold_fields.location_text == pred_fields.location_text
+        and gold_fields.location_node_id == pred_fields.location_node_id
+        and set(gold_fields.reported_symptoms) == set(pred_fields.reported_symptoms)
+        and gold_fields.age_years == pred_fields.age_years
+        and gold_fields.consciousness is pred_fields.consciousness
+        and gold_fields.breathing is pred_fields.breathing
+    )
+
+
+def exact_match_metrics(
+    gold: Sequence[PatientFields], pred: Sequence[PatientFields]
+) -> dict[str, Any]:
+    """Evaluate full-record exact match across all extracted fields."""
+    _validate_alignment(gold, pred)
+    matched = sum(
+        1
+        for gold_fields, pred_fields in zip(gold, pred, strict=True)
+        if _exact_match(gold_fields, pred_fields)
+    )
+    return {
+        "n": len(gold),
+        "matched": matched,
+        "accuracy": safe_divide(float(matched), float(len(gold))),
+    }
+
+
+def compare_extraction_methods(
+    gold: Sequence[PatientFields],
+    predictions: Mapping[str, Sequence[PatientFields]],
+) -> dict[str, dict[str, Any]]:
+    """Return a full extraction report for each named extraction method."""
+    if not predictions:
+        raise TriageValidationError("At least one method prediction set is required.")
+    reports: dict[str, dict[str, Any]] = {}
+    for method in sorted(predictions):
+        reports[method] = extraction_report(gold, predictions[method])
+    return reports
+
+
 def extraction_report(
     gold: Sequence[PatientFields], pred: Sequence[PatientFields]
 ) -> dict[str, Any]:
@@ -294,16 +445,25 @@ def extraction_report(
         "breathing": breathing_metrics(gold, pred),
         "age_years": age_metrics(gold, pred),
         "location": location_metrics(gold, pred),
+        "missing_fields": missing_field_metrics(gold, pred),
+        "fabricated_values": fabricated_value_metrics(gold, pred),
+        "exact_match": exact_match_metrics(gold, pred),
+        "exact_match_accuracy": exact_match_metrics(gold, pred)["accuracy"],
     }
 
 
 __all__ = [
+    "MISSING_FIELD_KEYS",
     "age_metrics",
     "breathing_metrics",
     "classification_metrics",
+    "compare_extraction_methods",
     "consciousness_metrics",
+    "exact_match_metrics",
     "extraction_report",
+    "fabricated_value_metrics",
     "location_metrics",
+    "missing_field_metrics",
     "precision_recall_f1",
     "safe_divide",
     "symptom_metrics",
