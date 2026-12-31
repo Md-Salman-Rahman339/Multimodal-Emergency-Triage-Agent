@@ -6,9 +6,13 @@ Turn Bangla/Banglish emergency text (or an ASR transcript) into validated struct
 fields: location, reported symptoms, age, consciousness, breathing status, plus an
 explicit missing-fields list. Unknown stays unknown. Owner: Member 2.
 
-Current status: **Planned** for the full system. A deterministic keyword-based
-extractor exists in `visual-mvp/utils/simulation.py` as Stage 1 prototype logic; it
-is illustrative and not the target contract.
+Current status: **Implemented and offline-tested (M2-01, M2-03..M2-07, M2-11,
+M2-12).** `src/triage/nlp/` contains the preserved normalization module, multilingual
+keyword maps with negation-aware regex extraction, provider-neutral LLM structured
+extraction with source grounding, and hybrid merging. A deterministic 200-scenario
+dataset exists under `data/scenarios/` with template-family-isolated splits and
+measured regex baseline metrics reported in section 11. The Stage 1 visual MVP
+extractor remains illustrative prototype code only.
 
 ## 2. Output Contract
 
@@ -235,3 +239,92 @@ def extraction_report(
 - If fields conflict, surface the conflict and require operator review.
 - Store the original text, normalized text, extraction method, and any model-reported
   metadata for audit and error analysis.
+
+## 11. Implementation Notes and Measured Results (Member 2)
+
+### 11.1 Implemented modules
+
+- `src/triage/nlp/normalize.py` (integrated from `feat/nlp-normalization`): NFC,
+  invisible-character removal, Bengali/Arabic-Indic/Extended Arabic-Indic digits to
+  ASCII, punctuation normalization, whitespace collapse, controlled abbreviation
+  expansion, original preserved, idempotent. 23 normalization tests pass.
+- `src/triage/nlp/regex_extractor.py`: closed symptom vocabulary, Bangla/Banglish/
+  English keyword variants, explicit brain/breathing/age patterns, location gazetteer
+  from `data/graph/location_aliases.json`, negation-first matching (including
+  Banglish `nei/nai/na/noy/noi`), uncertainty detection, conflict errors.
+  Returns `ExtractionResult` with `extraction_method="regex"`.
+- `src/triage/llm/`: `LLMClient` protocol, typed `LLMError` hierarchy
+  (`LLMConfigurationError`, `LLMTimeoutError`, `LLMProviderError`,
+  `LLMResponseError`), prompt templates with untrusted-text delimiters, and HTTPX
+  OpenAI-compatible adapter with configurable base URL/model/key/timeout/retries.
+- `src/triage/nlp/extractor.py`: `LLMExtractor` validates responses with
+  `PatientFields` (`extra="forbid"`), restricts symptoms to the closed vocabulary and
+  rejects ungrounded/fabricated age, location, consciousness, breathing and symptom
+  values with explicit `rejected:*` errors; `HybridExtractor` merges regex + LLM with
+  conservative precedence/conflict errors and deterministic fallback on LLM failure.
+
+### 11.2 Required behavioural examples (verified by tests)
+
+| Input | Verified behaviour |
+|---|---|
+| `He fell down.` | consciousness stays `unknown`; no fabricated fields |
+| `He is unconscious.` | `consciousness="unconscious"` |
+| `He is not unconscious.` | `consciousness="conscious"` (negation preserved) |
+| `বাবার বয়স জানা নেই।` | `age_years=None` |
+| `শ্বাস নিতে কষ্ট হচ্ছে না।` | `breathing="normal"`; no `breathing_difficulty` symptom |
+| `বুকে ব্যথা নেই।` | `reported_symptoms=[]` |
+| `matha byatha nei` | `reported_symptoms=[]` (Banglish negation) |
+| `মিরপুর ১০ ... ৬৫ বছরের ... বুকে ব্যথা` | node `mirpur_10`, age 65, `chest_pain` |
+
+### 11.3 Measured regex baseline (synthetic dataset, 2026-12-31)
+
+Command: `$env:PYTHONPATH="src"; python scripts/run_evaluation.py --split dev`
+(the same function is tested for `validation` and `test`). These are **regex
+baseline** results on synthetic template scenarios, not LLM or real-world accuracy.
+The dev/validation/test splits contain 138/30/32 scenarios; split hashes are in
+`data/scenarios/splits.json`.
+
+| Split | n | Exact match | Symptom micro P | Symptom micro R | Symptom F1 | Missing exact | Fabricated rate | Age exact | Consciousness acc | Breathing acc | Location node acc |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| dev | 138 | 0.638 | 0.867 | 1.000 | 0.929 | 0.826 | 0.051 | 1.000 | 0.928 | 0.884 | 1.000 |
+| validation | 30 | 0.867 | 0.925 | 1.000 | 0.961 | 0.967 | 0.026 | 1.000 | 1.000 | 0.967 | 1.000 |
+| test | 32 | 0.750 | 0.878 | 1.000 | 0.935 | 0.938 | 0.040 | 1.000 | 1.000 | 0.906 | 1.000 |
+
+Interpretation/limitations:
+
+- All values are **measured** by the repository runner and tests on synthetic data only.
+- Most symptom false positives are the label-convention overlap where a breathing
+  status phrase (for example "difficulty breathing") also triggers the
+  `breathing_difficulty` symptom code; the dataset's gold symptom list comes from the
+  separate symptom slot. This is documented rather than hidden.
+- Negation/contradictory/ambiguous families intentionally include unresolved cases;
+  the exact-match metric reflects those.
+- Dataset labels remain pending human review (`data/scenarios/REVIEW.md`).
+- **LLM/hybrid accuracy is not yet measured on real data**: no provider credentials
+  were used and no real LLM calls were made. Offline fake-LLM tests verify validation,
+  grounding and fallback only.
+- WER for real ASR is **not yet measured**; audio fixtures are synthetic formant
+  waveforms, as documented in `docs/09_ASR_IMPLEMENTATION.md`.
+
+### 11.4 Reproduction commands
+
+```powershell
+$env:PYTHONPATH = "src"
+python scripts/generate_scenarios.py
+python scripts/validate_data.py
+python scripts/run_evaluation.py --split dev --out experiments/m2_extraction_dev.json
+python -m pytest tests/unit/test_extraction.py tests/evaluation/test_extraction_metrics.py -q
+```
+
+### 11.5 Prompt injection and fabricated-value protections
+
+- Caller text is wrapped in `<<<UNTRUSTED_EMERGENCY_TEXT_START>>>` / `..._END>>>`
+  delimiters; delimiter labels and repeated angle brackets inside caller text are
+  neutralized.
+- The system prompt treats all delimited content as data, forbids diagnosis/treatment,
+  requires unknown preservation and a closed symptom vocabulary.
+- The adapter rejects malformed JSON, missing choices/content and schema violations
+  (including extra keys) with `LLMResponseError`; secrets never appear in errors.
+- `LLMExtractor` rejects every LLM proposal not grounded in the source/regex baseline
+  and records `rejected:*` / `conflict:*` errors; it never accepts an LLM-provided
+  `location_node_id` and always recomputes `missing_fields` via `PatientFields`.

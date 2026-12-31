@@ -132,3 +132,40 @@ Explicit limitations verified against the current code (2026-12-27):
    orchestrator/resources into `create_app`, run `validate_data.py`/`seed_db.py`
    and verified end-to-end tests, then measure evaluation experiments.
 3. Review merge of `salman` into `main` (pending explicit maintainer confirmation).
+
+## Member 2 Verified Status (M2-01 to M2-13, 2026-12-31)
+
+Implemented and verified offline on branch `salman` (commit history and full details
+in `docs/member_2_readme.md`):
+
+- **M2-01 Text dataset:** 200 synthetic scenarios, 7 categories, Bangla/Banglish/
+  English, spelling variants, negation/uncertainty, incomplete/ambiguous/contradictory
+  families, gold labels, family-isolated dev/validation/test splits (138/30/32),
+  hashes in `data/scenarios/splits.json`, `REVIEW.md`; `validate_data.py` passes.
+- **M2-02 Audio dataset:** 36 tracked manifest entries, clean/noisy conditions, 16 kHz
+  mono WAV generation parameters; WAV binaries gitignored. **Limitation:** generator
+  uses deterministic speech-like formant waveforms (no offline Bangla TTS available),
+  documented honestly in `data/audio/README.md`; not intelligible speech.
+- **M2-03 Normalization:** existing implementation preserved (23 tests passing).
+- **M2-04 Regex extractor:** multilingual keyword maps, negation-first matching,
+  location aliases, age/consciousness/breathing/symptom extraction, conflict errors;
+  required examples verified (`He fell down.`, `not unconscious`, Bangla unknown age,
+  negated breathing difficulty).
+- **M2-05/06/07 LLM + hybrid:** provider-neutral protocol, typed errors, HTTPX
+  OpenAI-compatible adapter (mocked transport tests), prompt-injection delimiters,
+  Pydantic validation/extra-key rejection, source-grounded LLM extraction, hybrid
+  conservative precedence and deterministic fallback.
+- **M2-08/09 ASR:** audio validation/decoding/mono/16 kHz/float32; lazy cached
+  faster-whisper adapter with mocked-model tests. **Real faster-whisper model not
+  run** (no weights installed/downloaded).
+- **M2-10/11 Metrics:** JiWER normalized WER (per-clip/aggregate/language/condition),
+  extraction precision/recall/F1, exact match, missing-field accuracy,
+  fabricated-value rate; hand-calculated tests pass.
+- **M2-12/13 Docs/integration:** measured regex baseline on synthetic splits
+  (dev exact 0.638, symptom F1 0.929, fabricated rate 0.051; see docs/10 section 11),
+  offline integration tests with `TriageOrchestrator`, shared fakes, reproducible
+  `scripts/run_evaluation.py`. LLM/hybrid accuracy and real ASR WER are **not yet
+  measured** with real providers/models.
+- Full offline suite measured 2026-12-31: **395 tests passed**, `ruff check` pass,
+  `ruff format --check` pass, strict `mypy` pass (57 source files), `validate_data.py`
+  pass, audio manifest validation pass.
