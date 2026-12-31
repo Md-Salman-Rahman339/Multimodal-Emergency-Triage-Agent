@@ -129,6 +129,66 @@ SYMPTOM_PHRASES: dict[str, dict[str, str]] = {
 }
 
 
+SYMPTOM_VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "bangla": {
+        "chest_pain": ("বুকে ব্যথা", "বুক জ্বালাপোড়া", "বুকে চাপ লাগছে"),
+        "breathing_difficulty": ("শ্বাস নিতে কষ্ট", "শ্বাসকষ্ট", "শ্বাস কষ্ট হচ্ছে"),
+        "bleeding": ("রক্তপাত হচ্ছে", "রক্ত বের হচ্ছে"),
+        "fracture": ("হাড় ভেঙেছে", "হাত ভেঙেছে", "পা ভেঙেছে"),
+        "burn": ("পুড়ে গেছে", "আগুনে পুড়েছে"),
+        "fever": ("জ্বর আছে", "উচ্চ জ্বর"),
+        "headache": ("মাথাব্যথা", "মাথা ব্যথা করছে"),
+        "dizziness": ("মাথা ঘুরছে", "মাথা ঘুরে যাচ্ছে"),
+        "vomiting": ("বমি হচ্ছে", "বমি করছে"),
+        "seizure": ("খিঁচুনি হচ্ছে", "খিঁচুনি লেগেছে"),
+        "poisoning": ("বিষ খেয়েছে", "বিষ খেয়েছে"),
+        "allergic_reaction": ("অ্যালার্জি হচ্ছে", "অ্যালার্জি"),
+        "abdominal_pain": ("পেটে ব্যথা", "পেট ব্যথা"),
+        "weakness": ("দুর্বলতা", "শরীর দুর্বল"),
+    },
+    "banglish": {
+        "chest_pain": ("buke byatha", "buke betha", "buke chap lagche"),
+        "breathing_difficulty": (
+            "shash nite koshto",
+            "shash kosto",
+            "shash nite kosto",
+        ),
+        "bleeding": ("rokto pot hocche", "rokto ber hocche"),
+        "fracture": ("har bhengeche", "hat bhengeche", "pa bhengeche"),
+        "burn": ("pure geche", "agune pureche"),
+        "fever": ("jor ache", "koto jor"),
+        "headache": ("matha byatha", "matha betha"),
+        "dizziness": ("matha ghurche", "matha ghure jacche"),
+        "vomiting": ("bomi hocche", "bomi korche"),
+        "seizure": ("khincuni hocche", "khincuni legeche"),
+        "poisoning": ("bish kheyche", "bish kheyeche"),
+        "allergic_reaction": ("allergy hocche", "allergy"),
+        "abdominal_pain": ("pete byatha", "pet betha"),
+        "weakness": ("durbalota", "shorir durbal"),
+    },
+    "english": {
+        "chest_pain": ("chest pain", "chest tightness"),
+        "breathing_difficulty": (
+            "difficulty breathing",
+            "shortness of breath",
+            "trouble breathing",
+        ),
+        "bleeding": ("bleeding", "active bleeding"),
+        "fracture": ("fracture", "broken bone"),
+        "burn": ("burn injury", "burn"),
+        "fever": ("fever", "high fever"),
+        "headache": ("headache",),
+        "dizziness": ("dizziness", "feeling dizzy"),
+        "vomiting": ("vomiting",),
+        "seizure": ("seizure",),
+        "poisoning": ("poisoning",),
+        "allergic_reaction": ("allergic reaction",),
+        "abdominal_pain": ("abdominal pain", "stomach pain"),
+        "weakness": ("weakness",),
+    },
+}
+
+
 @dataclass(frozen=True)
 class TemplateFamily:
     """One synthetic template family; families never cross dataset splits."""
@@ -290,12 +350,32 @@ def _breathing_clause(
     return _breathing_clause(language, "absent", negate=False)
 
 
-def _symptom_clause(
-    language: str, symptoms: Sequence[str], *, negated: Sequence[str] = ()
+def _pick_symptom_phrase(
+    language: str, code: str, rng: random.Random
 ) -> str:
-    phrases = SYMPTOM_PHRASES[language]
-    positive = [phrases[code] for code in symptoms if code not in negated]
-    negative = [phrases[code] for code in negated if code in phrases]
+    variants = SYMPTOM_VARIANTS[language].get(code)
+    if variants:
+        return variants[rng.randrange(len(variants))]
+    return SYMPTOM_PHRASES[language][code]
+
+
+def _symptom_clause(
+    language: str,
+    symptoms: Sequence[str],
+    rng: random.Random,
+    *,
+    negated: Sequence[str] = (),
+) -> str:
+    positive = [
+        _pick_symptom_phrase(language, code, rng)
+        for code in symptoms
+        if code not in negated
+    ]
+    negative = [
+        _pick_symptom_phrase(language, code, rng)
+        for code in negated
+        if code in SYMPTOM_PHRASES[language]
+    ]
     parts: list[str] = []
     if positive:
         joined = ", ".join(positive)
@@ -428,7 +508,7 @@ def _render_family(
         location=location_alias,
         age_clause=_age_clause(language, age),
         symptom_clause=_symptom_clause(
-            language, symptoms, negated=negated_symptoms
+            language, symptoms, rng, negated=negated_symptoms
         ),
         consciousness_clause=_consciousness_clause(
             language, consciousness, negate=negate_consciousness
