@@ -243,3 +243,52 @@ def test_location_aliases_with_different_nodes_stay_distinct() -> None:
             node_by_normalized[normalized] = node_id
     assert collisions == []
     assert len(node_by_normalized) > 1
+
+
+def test_bangla_banglish_spelling_variants_are_preserved_deterministically() -> None:
+    """Variant spellings stay distinct but normalize deterministically."""
+    variants = [
+        "buke betha",
+        "buke byatha",
+        "shash nite koshto",
+        "shash nite kosto",
+        "বুকে ব্যথা",
+        "বুক ব্যথা",
+        "pete byatha",
+    ]
+    for variant in variants:
+        once = normalize_text(variant).normalized
+        assert once == variant
+        assert normalize_text(once).normalized == once
+        assert normalize_for_matching(variant) == variant.lower()
+    assert normalize_for_matching("Buke Betha") == "buke betha"
+    assert normalize_for_matching("SHASH NITE KOSTO") == "shash nite kosto"
+
+
+def test_mixed_bangla_banglish_digits_and_punctuation_round_trip() -> None:
+    """Mixed-script emergency text preserves meaning while canonicalizing tokens."""
+    raw = "বয়স ২৫ বছর, shash nite koshto?? Mirpur-10..."
+    normalized = normalize_text(raw).normalized
+    assert normalized == "বয়স 25 বছর, shash nite koshto? Mirpur-10..."
+    assert normalize_text(normalized).normalized == normalized
+
+
+def test_expanded_abbreviations_in_context_preserve_negation() -> None:
+    """Abbreviation expansion does not remove negation or uncertainty words."""
+    raw = "65yrs old, not unconscious, no difficulty breathing, hosp needed"
+    normalized = normalize_text(raw, expand_abbreviations=True).normalized
+    assert "65 years old" in normalized
+    assert "not unconscious" in normalized
+    assert "no difficulty breathing" in normalized
+    assert "hospital needed" in normalized
+    assert "65yrs" not in normalized
+
+
+def test_normalize_for_matching_handles_nfc_and_whitespace_variants() -> None:
+    """Composed/decomposed Bangla forms and stray whitespace match identically."""
+    composed = "মিরপুর ১০"
+    decomposed = "\u09ae\u09bf\u09b0\u09aa\u09c1\u09b0 \u09e7\u09e6"
+    assert normalize_for_matching(composed) == normalize_for_matching(decomposed)
+    noisy = "  Mirpur   10  "
+    assert normalize_for_matching(noisy) == "mirpur 10"
+
