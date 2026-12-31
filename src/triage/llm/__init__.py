@@ -1,3 +1,7 @@
-"""Language model client interfaces and prompts."""
+"""Provider-neutral LLM protocol and adapters."""
 
-# TODO(owner)
+from __future__ import annotations
+
+from triage.llm.client import LLMClient, TModel
+
+__all__ = ["LLMClient", "TModel"]
