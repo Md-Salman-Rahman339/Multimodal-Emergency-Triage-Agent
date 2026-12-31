@@ -1,3 +1,23 @@
-"""Speech recognition interfaces and adapters."""
+"""Speech recognition interfaces, audio preprocessing and ASR adapters."""
 
-# TODO(owner)
+from __future__ import annotations
+
+from triage.speech.audio import (
+    ALLOWED_AUDIO_CONTENT_TYPES,
+    ALLOWED_AUDIO_SUFFIXES,
+    DEFAULT_MAX_AUDIO_SECONDS,
+    DEFAULT_MAX_UPLOAD_MB,
+    MIN_AUDIO_SECONDS,
+    TARGET_SAMPLE_RATE,
+    AudioInput,
+)
+
+__all__ = [
+    "ALLOWED_AUDIO_CONTENT_TYPES",
+    "ALLOWED_AUDIO_SUFFIXES",
+    "DEFAULT_MAX_AUDIO_SECONDS",
+    "DEFAULT_MAX_UPLOAD_MB",
+    "MIN_AUDIO_SECONDS",
+    "TARGET_SAMPLE_RATE",
+    "AudioInput",
+]
