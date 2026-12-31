@@ -671,6 +671,200 @@ def write_scenarios(
     return path
 
 
+def validate_record_gold(record: ScenarioRecord) -> None:
+    """Assert gold fields are internally consistent before writing."""
+    gold = record.gold
+    expected_missing = _compute_missing_fields(gold)
+    if list(gold.get("missing_fields", [])) != expected_missing:
+        raise ValueError(
+            f"Scenario {record.scenario_id} gold missing_fields mismatch: "
+            f"expected {expected_missing}, got {gold.get('missing_fields')}"
+        )
+    symptoms = gold.get("reported_symptoms", [])
+    if any(code not in SYMPTOM_CODES for code in symptoms):
+        raise ValueError(
+            f"Scenario {record.scenario_id} uses unknown symptom code"
+        )
+    if gold.get("age_years") is not None and not 0 <= int(gold["age_years"]) <= 120:
+        raise ValueError(f"Scenario {record.scenario_id} has invalid age")
+    if gold.get("consciousness") not in {"conscious", "unconscious", "unknown"}:
+        raise ValueError(f"Scenario {record.scenario_id} has invalid consciousness")
+    if gold.get("breathing") not in {"normal", "difficult", "absent", "unknown"}:
+        raise ValueError(f"Scenario {record.scenario_id} has invalid breathing")
+
+
+def assign_splits(
+    records: Sequence[ScenarioRecord],
+    *,
+    seed: int = DEFAULT_SEED,
+) -> list[ScenarioRecord]:
+    """Assign template families to dev/validation/test without family leakage."""
+    del seed  # deterministic ordered assignment is already seed-independent
+    family_splits: dict[str, str] = {}
+    by_category: dict[str, set[str]] = {}
+    for record in records:
+        by_category.setdefault(record.category, set()).add(record.template_family)
+    for category in sorted(by_category):
+        families = sorted(by_category[category])
+        n = len(families)
+        if n >= 3:
+            n_validation = max(1, round(n * 0.15))
+            n_test = max(1, round(n * 0.15))
+            n_dev = max(1, n - n_validation - n_test)
+        elif n == 2:
+            n_dev, n_validation, n_test = 1, 1, 0
+        else:
+            n_dev, n_validation, n_test = 1, 0, 0
+        for family in families[:n_dev]:
+            family_splits[family] = "dev"
+        for family in families[n_dev : n_dev + n_validation]:
+            family_splits[family] = "validation"
+        for family in families[n_dev + n_validation : n_dev + n_validation + n_test]:
+            family_splits[family] = "test"
+        for family in families[n_dev + n_validation + n_test :]:
+            family_splits[family] = "dev"
+    assigned: list[ScenarioRecord] = []
+    for record in records:
+        validate_record_gold(record)
+        assigned.append(
+            ScenarioRecord(
+                scenario_id=record.scenario_id,
+                template_family=record.template_family,
+                split=family_splits[record.template_family],
+                category=record.category,
+                language_variant=record.language_variant,
+                text=record.text,
+                gold=record.gold,
+                notes=record.notes,
+                metadata=record.metadata,
+            )
+        )
+    return assigned
+
+
+def _file_sha256(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _render_review_markdown(
+    records: Sequence[ScenarioRecord],
+    *,
+    seed: int,
+    splits: dict[str, list[ScenarioRecord]],
+) -> str:
+    lines = [
+        "# Synthetic Emergency Scenario Dataset Review Notes",
+        "",
+        f"- Generator seed: `{seed}`",
+        "- Generator: `scripts/generate_scenarios.py`",
+        "- Synthetic only: yes (no real patient data, no PII patterns)",
+        "- Split policy: grouped by `template_family`; a family never crosses splits",
+        "- Training split is named `dev` (matches `scripts/validate_data.py`)",
+        "",
+        "## Counts",
+        "",
+        "| Category | " + " | ".join(SPLITS) + " | Total |",
+        "|---|" + "---:|" * (len(SPLITS) + 1),
+    ]
+    for category in CATEGORIES:
+        counts = [
+            sum(
+                1
+                for r in splits.get(split, [])
+                if r.category == category
+            )
+            for split in SPLITS
+        ]
+        total = sum(counts)
+        lines.append(
+            f"| {category} | " + " | ".join(str(c) for c in counts) + f" | {total} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Language Variants",
+            "",
+            "| Language | Count |",
+            "|---|---:|",
+        ]
+    )
+    for language in LANGUAGES:
+        lines.append(
+            f"| {language} | {sum(1 for r in records if r.language_variant == language)} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Review Procedure",
+            "",
+            "1. Run the generator with the fixed seed and verify split hashes in `splits.json`.",
+            "2. Sample at least 20 records per split and check text/gold consistency (location, "
+            "age, symptoms, consciousness, breathing, missing_fields).",
+            "3. Check that ambiguous, incomplete, negated, and contradictory families are "
+            "represented and that template families do not cross splits.",
+            "4. Record reviewer name/date and any changes below before evaluation use.",
+            "",
+            "## Review Status",
+            "",
+            "- [ ] Second-member human review completed",
+            "- [ ] Gold labels verified against `docs/10_NLP_EXTRACTION.md`",
+            "- [ ] Split frozen (hash recorded in `data/scenarios/splits.json`)",
+            "",
+            "Known limitations: scenarios are synthetic and template-driven; Banglish spelling "
+            "variants are a fixed documented pool, not a full transliteration model; ambiguous "
+            "and contradictory records intentionally include unknown/conflicting information.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def write_all_splits(
+    records: Sequence[ScenarioRecord],
+    out_dir: Path,
+    *,
+    seed: int = DEFAULT_SEED,
+) -> dict[str, Any]:
+    """Assign splits, write all split JSONL files, splits.json and REVIEW.md."""
+    assigned = assign_splits(records, seed=seed)
+    grouped: dict[str, list[ScenarioRecord]] = {split: [] for split in SPLITS}
+    for record in assigned:
+        grouped[record.split].append(record)
+    files: dict[str, str] = {}
+    file_hashes: dict[str, str] = {}
+    for split in SPLITS:
+        path = write_scenarios(grouped[split], out_dir, split_name=split)
+        files[split] = path.relative_to(out_dir).as_posix()
+        file_hashes[split] = _file_sha256(path)
+    payload: dict[str, Any] = {
+        "seed": seed,
+        "synthetic": True,
+        "split_policy": "template_family_grouped_no_leakage",
+        "training_split_name": "dev",
+        "splits": list(SPLITS),
+        "counts": {split: len(grouped[split]) for split in SPLITS},
+        "total": len(assigned),
+        "files": files,
+        "file_sha256": file_hashes,
+        "split_hashes": {
+            split: split_hash(grouped[split]) for split in SPLITS
+        },
+        "families": {
+            split: sorted({r.template_family for r in grouped[split]})
+            for split in SPLITS
+        },
+    }
+    (out_dir / "splits.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    (out_dir / "REVIEW.md").write_text(
+        _render_review_markdown(records, seed=seed, splits=grouped),
+        encoding="utf-8",
+    )
+    return payload
+
+
 def split_hash(records: Sequence[ScenarioRecord]) -> str:
     """Return a stable SHA-256 hash of the serialized records."""
     hasher = hashlib.sha256()
@@ -697,9 +891,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     records = generate_scenarios(count=args.count, seed=args.seed)
-    path = write_scenarios(records, args.out, split_name="dev")
-    print(f"Generated {len(records)} scenarios -> {path}")
-    print(f"seed={args.seed} hash={split_hash(records)}")
+    payload = write_all_splits(records, args.out, seed=args.seed)
+    print(f"Generated {payload['total']} scenarios in {args.out}")
+    print(f"seed={args.seed} counts={payload['counts']}")
+    for split in SPLITS:
+        print(f"  {split}: {payload['file_sha256'][split]}")
     return 0
 
 

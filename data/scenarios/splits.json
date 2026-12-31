@@ -1,0 +1,91 @@
+{
+  "counts": {
+    "dev": 138,
+    "test": 32,
+    "validation": 30
+  },
+  "families": {
+    "dev": [
+      "breathing_bangla_v1",
+      "breathing_bangla_v2",
+      "breathing_banglish_v1",
+      "breathing_banglish_v2",
+      "cardiac_bangla_v1",
+      "cardiac_bangla_v2",
+      "cardiac_banglish_v1",
+      "cardiac_banglish_v2",
+      "incomplete_bangla_ambiguous",
+      "incomplete_bangla_minimal",
+      "incomplete_bangla_v1",
+      "incomplete_bangla_v2",
+      "incomplete_banglish_ambiguous",
+      "incomplete_banglish_minimal",
+      "incomplete_banglish_v1",
+      "incomplete_banglish_v2",
+      "injury_bangla_v1",
+      "injury_bangla_v2",
+      "injury_banglish_v1",
+      "injury_banglish_v2",
+      "minor_bangla_v1",
+      "minor_bangla_v2",
+      "minor_banglish_v1",
+      "minor_banglish_v2",
+      "road_accident_bangla_v1",
+      "road_accident_bangla_v2",
+      "road_accident_banglish_v1",
+      "road_accident_banglish_v2",
+      "unconscious_bangla_contradictory",
+      "unconscious_bangla_v1",
+      "unconscious_bangla_v2",
+      "unconscious_banglish_contradictory",
+      "unconscious_banglish_v1",
+      "unconscious_banglish_v2",
+      "unconscious_english_contradictory"
+    ],
+    "test": [
+      "breathing_english_v2",
+      "cardiac_english_v2",
+      "incomplete_english_v1",
+      "incomplete_english_v2",
+      "injury_english_v2",
+      "minor_english_v2",
+      "road_accident_english_v2",
+      "unconscious_english_v2"
+    ],
+    "validation": [
+      "breathing_english_v1",
+      "cardiac_english_v1",
+      "incomplete_english_ambiguous",
+      "incomplete_english_minimal",
+      "injury_english_v1",
+      "minor_english_v1",
+      "road_accident_english_v1",
+      "unconscious_english_v1"
+    ]
+  },
+  "file_sha256": {
+    "dev": "sha256:824fd8e18a7dd390aa4804db16c74e37e692b6ed16fd1bd46bf9461a388117c4",
+    "test": "sha256:c20c33025223ca209893ab812376919e26d15cce2c09fa1eceeba07998301200",
+    "validation": "sha256:8b45e3c8e56b09b8f66d168ecca6d0db5e435dc21f026fc448a0c316e6f11bbb"
+  },
+  "files": {
+    "dev": "text/dev.jsonl",
+    "test": "text/test.jsonl",
+    "validation": "text/validation.jsonl"
+  },
+  "seed": 20261228,
+  "split_hashes": {
+    "dev": "sha256:0275554a0ddb9c146764d68d9f2c49905bc5fbdcb2286f2f30b0ca4c29faa310",
+    "test": "sha256:5bd3d8f0bdcb2f4549b942bb71de7cbb6ac73df90acaa064559f99590d5c6e3f",
+    "validation": "sha256:7cb3603462887c731f6f041fc5951c0a55c53eba8f2d4334989a71a8db6fc799"
+  },
+  "split_policy": "template_family_grouped_no_leakage",
+  "splits": [
+    "dev",
+    "validation",
+    "test"
+  ],
+  "synthetic": true,
+  "total": 200,
+  "training_split_name": "dev"
+}
