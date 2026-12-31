@@ -210,6 +210,117 @@ def generate_audio_dataset(
     return manifest_records
 
 
+def validate_audio_dataset(
+    out_dir: Path = DEFAULT_OUT_DIR,
+    *,
+    expected_count: int | None = None,
+    check_files: bool = True,
+) -> list[str]:
+    """Validate manifest.jsonl and generation_config.json; return error messages."""
+    errors: list[str] = []
+    manifest_path = out_dir / "manifest.jsonl"
+    config_path = out_dir / "generation_config.json"
+    if not manifest_path.is_file():
+        return [f"Missing audio manifest: {manifest_path}"]
+    if not config_path.is_file():
+        errors.append(f"Missing audio generation config: {config_path}")
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        config = {}
+        errors.append(f"Invalid generation_config.json: {exc}")
+    try:
+        records = [
+            json.loads(line)
+            for line in manifest_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    except (OSError, json.JSONDecodeError) as exc:
+        return errors + [f"Invalid manifest.jsonl: {exc}"]
+    if expected_count is not None and len(records) != expected_count:
+        errors.append(f"Expected {expected_count} clips, found {len(records)}")
+    if not 30 <= len(records) <= 50:
+        errors.append(f"Audio dataset size {len(records)} outside 30-50")
+    required = {
+        "audio_id",
+        "file",
+        "gold_transcript",
+        "language",
+        "condition",
+        "duration_sec",
+        "sample_rate",
+        "channels",
+        "engine",
+        "engine_version",
+        "voice",
+        "parameters",
+        "synthetic",
+        "checksum",
+    }
+    seen_ids: set[str] = set()
+    languages: set[str] = set()
+    conditions: set[str] = set()
+    for index, record in enumerate(records, start=1):
+        location = f"manifest.jsonl line {index}"
+        missing = sorted(required - set(record))
+        if missing:
+            errors.append(f"{location}: missing keys {missing}")
+            continue
+        audio_id = str(record["audio_id"])
+        if audio_id in seen_ids:
+            errors.append(f"{location}: duplicate audio_id {audio_id!r}")
+        seen_ids.add(audio_id)
+        if record.get("synthetic") is not True:
+            errors.append(f"{location}: synthetic must be true")
+        if record.get("sample_rate") != SAMPLE_RATE:
+            errors.append(f"{location}: sample_rate must be {SAMPLE_RATE}")
+        if record.get("channels") != CHANNELS:
+            errors.append(f"{location}: channels must be {CHANNELS}")
+        if record.get("condition") not in {"clean", "noisy"}:
+            errors.append(f"{location}: invalid condition {record.get('condition')!r}")
+        else:
+            conditions.add(str(record["condition"]))
+        languages.add(str(record.get("language")))
+        if not str(record.get("gold_transcript", "")).strip():
+            errors.append(f"{location}: empty gold_transcript")
+        duration = record.get("duration_sec")
+        if not isinstance(duration, (int, float)) or not 0.5 <= float(duration) <= 120.0:
+            errors.append(f"{location}: invalid duration {duration!r}")
+        file_ref = str(record.get("file", ""))
+        clip_path = (out_dir / file_ref).resolve()
+        try:
+            clip_path.relative_to(out_dir.resolve())
+        except ValueError:
+            errors.append(f"{location}: file escapes audio directory")
+            continue
+        if check_files:
+            if not clip_path.is_file():
+                errors.append(f"{location}: clip file missing: {file_ref}")
+            else:
+                actual = "sha256:" + hashlib.sha256(clip_path.read_bytes()).hexdigest()
+                if record.get("checksum") != actual:
+                    errors.append(f"{location}: checksum mismatch for {file_ref}")
+                try:
+                    with wave.open(str(clip_path), "rb") as handle:
+                        if handle.getframerate() != SAMPLE_RATE:
+                            errors.append(f"{location}: WAV rate is not 16000")
+                        if handle.getnchannels() != CHANNELS:
+                            errors.append(f"{location}: WAV is not mono")
+                        if handle.getsampwidth() != 2:
+                            errors.append(f"{location}: WAV is not 16-bit PCM")
+                except (wave.Error, OSError) as exc:
+                    errors.append(f"{location}: invalid WAV {file_ref}: {exc}")
+    if languages != {"bangla", "banglish", "english"}:
+        errors.append(f"Expected bangla/banglish/english languages, got {sorted(languages)}")
+    if conditions != {"clean", "noisy"}:
+        errors.append(f"Expected clean and noisy conditions, got {sorted(conditions)}")
+    if config and config.get("count") != len(records):
+        errors.append("generation_config.json count does not match manifest")
+    if config and config.get("sample_rate") != SAMPLE_RATE:
+        errors.append("generation_config.json sample_rate must be 16000")
+    return errors
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Generate deterministic synthetic audio fixtures and manifest."
@@ -220,11 +331,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="Validate the existing manifest/config/clips instead of generating",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.validate:
+        errors = validate_audio_dataset(args.out)
+        if errors:
+            for error in errors:
+                print(f"error: {error}")
+            return 1
+        print("Audio dataset validation passed.")
+        return 0
     records = generate_audio_dataset(
         out_dir=args.out,
         scenarios_dir=args.scenarios,
