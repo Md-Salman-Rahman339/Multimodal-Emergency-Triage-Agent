@@ -318,8 +318,9 @@ blocks integration/deliverable; Medium = quality or partial requirement; Low = d
         if amb is None or amb.selected_ambulance_id is None:
             return RuleOutcome(rule_id="SR-11", passed=True)
         if ambulance_catalog is None:
-            return RuleOutcome(rule_id="SR-11", passed=False,
-                               flag="unverified_resource", blocked=True)
+            return RuleOutcome(
+                rule_id="SR-11", passed=False, flag="unverified_resource", blocked=True
+            )
         ...
     ```
 11. **Tests required:** orchestrator with busy ambulance + closed hospital and no catalogs ->

@@ -67,3 +67,7 @@ mypy_path = "src"
 files = ["src/triage"]
 strict = true
 warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["sentence_transformers", "faster_whisper", "soundfile"]
+ignore_missing_imports = true

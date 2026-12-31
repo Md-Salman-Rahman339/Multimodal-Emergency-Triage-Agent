@@ -6,8 +6,14 @@ Convert synthetic Bangla audio uploads into transcript text using a **pretrained
 speech recognition model (faster-whisper), returning metadata and explicit failures.
 No model training or fine-tuning. Owner: Member 2.
 
-Current status: **Planned.** `src/triage/speech/` contains only `__init__.py`;
-`faster-whisper` is declared in `pyproject.toml` and `requirements.txt`.
+Current status: **Implemented and offline-tested (M2-02, M2-08, M2-09, M2-10).**
+`src/triage/speech/audio.py` implements validation, 8/16/24/32-bit PCM WAV decoding,
+mono mixing and 16 kHz resampling into the `AudioInput` contract;
+`src/triage/speech/whisper_adapter.py` implements lazy cached `faster-whisper`
+loading with typed failures. Real faster-whisper weights were **not downloaded or
+run** in the offline verification environment; all ASR adapter tests use an mocked
+model object. Synthetic audio fixtures are deterministic speech-like formant
+waveforms (not intelligible TTS) documented in `data/audio/README.md`.
 
 ## 2. Background Concepts
 
@@ -245,3 +251,68 @@ and run locally.
   mitigate but do not eliminate.
 - WER on a small synthetic set has high variance; report sample size and per-clip
   results, not just one mean.
+
+## 12. Implementation Notes (Member 2)
+
+### 12.1 Implemented modules
+
+- `src/triage/speech/audio.py`
+  - `AudioInput(samples: float32 1D, sample_rate=16000, duration_sec)`.
+  - `preprocess_audio(data: bytes, filename, *, max_mb=25, max_seconds=120)`.
+  - `load_audio_file(path, *, max_mb, max_seconds)`.
+  - Validates empty/oversize uploads (`PayloadTooLargeError`), allowed suffixes
+    (`UnsupportedMediaTypeError`), WAV format/width/channels, minimum 0.5 s and
+    configured maximum duration (`TriageValidationError`), and optional non-WAV
+    decoding via `soundfile` (`ServiceUnavailableError` if unavailable).
+  - Decodes 8/16/24/32-bit PCM WAV, mixes stereo to mono, linearly resamples to
+    16 kHz and returns finite float32 samples.
+- `src/triage/speech/whisper_adapter.py`
+  - `FasterWhisperAdapter(model_size="small", device="cpu", compute_type="int8",
+    model=None, beam_size=5, ...)`.
+  - Lazy `faster_whisper.WhisperModel` loading, process-wide model cache keyed by
+    `(model_size, device, compute_type)`, `clear_model_cache()` for tests.
+  - `transcribe(audio: AudioInput | str | Path, *, language="bn", vad_filter=False)`
+    returns `TranscriptResult` and accepts an `audio_ref` path string for Member 1/3
+    integration.
+  - Empty transcription -> `status="empty"`; model runtime failure -> typed
+    `status="error"` with safe message; missing package -> `ServiceUnavailableError`.
+- `src/triage/evaluation/asr_metrics.py`
+  - `normalize_for_wer` (NFC, Bengali/Arabic-Indic digits -> ASCII, lowercase,
+    punctuation -> spaces, whitespace collapse).
+  - `word_error_counts`, `compute_wer` (JiWER; `None` for empty reference),
+    `evaluate_clip`, `aggregate_wer`, `group_wer` (language/condition),
+    `evaluate_manifest`.
+
+### 12.2 Verified commands
+
+```powershell
+$env:PYTHONPATH = "src"
+python scripts/generate_audio.py --validate
+python -m pytest tests/unit/test_asr.py tests/evaluation/test_asr_metrics.py -q
+python scripts/run_evaluation.py --manifest data/audio/manifest.jsonl \
+  --hypotheses hypotheses.json
+```
+
+### 12.3 Model selection and resource requirements
+
+- Default `WHISPER_MODEL_SIZE=small`, CPU `int8` compute type: reasonable accuracy for
+  Bangla on a student laptop; expect roughly 1-2 GB RAM for `small` and CPU-only
+  inference slower than real time on long clips. `base` is a lighter option;
+  `medium` requires more RAM/compute. The model is loaded only on first `transcribe`
+  call and cached for the process.
+- No GPU is required and no model weights are committed.
+- Real-model verification status: **not run offline** (weights not cached and no
+  download performed during implementation). Mocked-model tests are the verified
+  evidence; optional real smoke command:
+  `python scripts/run_evaluation.py --manifest data/audio/manifest.jsonl --transcribe-model base`
+  (requires `faster-whisper` installed and model weights available).
+
+### 12.4 Known limitations
+
+- The synthetic audio fixtures are formant waveforms for format/pipeline tests, not
+  intelligible speech; WER on them must not be reported as real Bangla ASR accuracy.
+- Non-WAV decoding requires the optional `soundfile` package; otherwise typed
+  `ServiceUnavailableError` is returned.
+- WER is word-level only; CER is not implemented or claimed.
+- Synthetic fixture duration is 1.0-4.5 s; real recordings and regional accents remain
+  unverified.

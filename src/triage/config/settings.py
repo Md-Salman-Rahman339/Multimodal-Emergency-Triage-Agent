@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     llm_provider: str = "provider-neutral"
     llm_api_key: SecretStr | None = None
     llm_model: str = "replace-me"
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
     top_k: int = Field(default=4, ge=1, le=20)
     max_upload_mb: int = Field(default=25, ge=1, le=100)
     max_audio_seconds: int = Field(default=120, ge=1, le=600)
@@ -96,15 +99,15 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("api_base_url")
+    @field_validator("api_base_url", "llm_base_url")
     @classmethod
     def _validate_api_base_url(cls, value: str) -> str:
         cleaned = value.strip().rstrip("/")
         if any(character.isspace() for character in cleaned):
-            raise ValueError("api_base_url must not contain whitespace")
+            raise ValueError("base URL must not contain whitespace")
         parsed = urlparse(cleaned)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("api_base_url must be an http(s) URL with a host")
+            raise ValueError("base URL must be an http(s) URL with a host")
         return cleaned
 
 

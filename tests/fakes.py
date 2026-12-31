@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, TypeVar
 from uuid import uuid4
 
 from fastapi import FastAPI
+from pydantic import BaseModel
 
 from triage.api.deps import EvaluationSummaryProvider
 from triage.api.main import create_app
@@ -30,7 +33,9 @@ from triage.core.models import (
     RecommendationDraft,
     RetrievedChunk,
     SafetyResult,
+    TranscriptResult,
 )
+from triage.speech.audio import AudioInput
 from triage.storage.audit import SQLiteAuditRepository
 from triage.storage.db import init_db, utc_now
 from triage.storage.repository import (
@@ -211,6 +216,107 @@ class FakeOrchestrator:
         )
 
 
+TModel = TypeVar("TModel", bound=BaseModel)
+
+
+class FakeASRService:
+    """Deterministic offline ASR adapter used by unit and integration tests."""
+
+    def __init__(
+        self,
+        transcript: str = "মিরপুর ১০ এলাকায় বুকে ব্যথা।",
+        *,
+        language: str | None = "bn",
+        language_probability: float | None = 0.95,
+        duration_sec: float = 4.2,
+        runtime_ms: float = 12.5,
+        model_name: str = "fake-whisper",
+        status: str = "ok",
+        error: str | None = None,
+        raise_error: Exception | None = None,
+    ) -> None:
+        self.transcript = transcript
+        self.language = language
+        self.language_probability = language_probability
+        self.duration_sec = duration_sec
+        self.runtime_ms = runtime_ms
+        self.model_name = model_name
+        self.status = status
+        self.error = error
+        self.raise_error = raise_error
+        self.calls: list[dict[str, Any]] = []
+
+    def transcribe(
+        self,
+        audio_ref: str | AudioInput,
+        *,
+        language: str | None = "bn",
+        vad_filter: bool = False,
+    ) -> TranscriptResult:
+        """Return a fixed transcript or raise the configured error."""
+        self.calls.append(
+            {
+                "audio_ref": audio_ref
+                if isinstance(audio_ref, str)
+                else "<AudioInput>",
+                "language": language,
+                "vad_filter": vad_filter,
+            }
+        )
+        if self.raise_error is not None:
+            raise self.raise_error
+        text = self.transcript if self.status == "ok" else ""
+        return TranscriptResult(
+            text=text,
+            language=language if language is not None else self.language,
+            language_probability=self.language_probability,
+            duration_sec=self.duration_sec,
+            runtime_ms=self.runtime_ms,
+            model_name=self.model_name,
+            status=self.status,  # type: ignore[arg-type]
+            error=self.error,
+        )
+
+
+class FakeLLMClient:
+    """Deterministic offline LLM client returning schema-validated responses."""
+
+    def __init__(
+        self,
+        response: Any = None,
+        *,
+        error: Exception | None = None,
+        response_factory: Callable[[type[BaseModel], str, str], Any] | None = None,
+    ) -> None:
+        self.response = response
+        self.error = error
+        self.response_factory = response_factory
+        self.calls: list[dict[str, str]] = []
+
+    @classmethod
+    def failing(cls, error: Exception) -> FakeLLMClient:
+        """Create a fake client that raises ``error`` on every call."""
+        return cls(error=error)
+
+    def complete_json(self, *, system: str, user: str, schema: type[TModel]) -> TModel:
+        """Validate and return the configured response, or raise ``error``."""
+        self.calls.append({"system": system, "user": user, "schema": schema.__name__})
+        if self.error is not None:
+            raise self.error
+        payload: Any
+        if self.response_factory is not None:
+            payload = self.response_factory(schema, system, user)
+        else:
+            payload = self.response
+        if payload is None:
+            payload = {}
+        if isinstance(payload, schema):
+            return payload
+        if isinstance(payload, BaseModel):
+            payload = payload.model_dump()
+        return schema.model_validate(payload)
+
+
 @dataclass
 class TestBackend:
     """Container exposing test application and its injected dependencies."""
@@ -299,4 +405,10 @@ def build_backend(
     )
 
 
-__all__ = ["FakeOrchestrator", "TestBackend", "build_backend"]
+__all__ = [
+    "FakeASRService",
+    "FakeLLMClient",
+    "FakeOrchestrator",
+    "TestBackend",
+    "build_backend",
+]
