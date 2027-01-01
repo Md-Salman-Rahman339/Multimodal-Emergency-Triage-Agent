@@ -125,9 +125,9 @@ clinical validation; no real-time data.
 | ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
 | RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
 | Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
-| Full Streamlit dashboard in `app/` | **Planned** (placeholder entry point) |
+| Full Streamlit dashboard in `app/` | **Implemented** (six API-backed pages, HTTPX client, shared components, review controls, measured-only evaluation view; see [docs/16_FRONTEND_DESIGN.md](docs/16_FRONTEND_DESIGN.md) and [app/README.md](app/README.md); UI + integration tests passing) |
 | Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **In progress** (`tests/unit/` contract/settings/storage/audit/repository/validation, `tests/api/` 29 API/security tests, `tests/integration/` 4 workflow tests; 178 passing offline; real-model/Streamlit/evaluation tests still planned) |
+| Tests | **In progress** (549 passing offline: backend unit/API/integration tests plus frontend HTTPX client, helper, Streamlit `AppTest`, and FastAPI integration tests; real-model and measured-evaluation tests still planned) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -285,12 +285,15 @@ offline with `tests/fakes.py` and temporary SQLite. Implemented contract notes:
 
 ## 14. Frontend Architecture
 
-Full dashboard in `app/` is planned and calls the API only (no direct DB/model
-imports). Persistent safety banner; unknown/missing shown explicitly; loading/empty/
-error states; approval/rejection via API; evaluation page shows only measured
-artifacts or "not yet measured". Details:
-[docs/16_FRONTEND_DESIGN.md](docs/16_FRONTEND_DESIGN.md). A separate self-contained
-Stage 1 prototype exists in `visual-mvp/`.
+Full dashboard in `app/` is **implemented** (Member 4) and calls the FastAPI
+backend only through the HTTPX client in `app/utils/clients.py` (no direct DB,
+CSV, or model imports). Persistent safety banner; explicit Unknown/missing and
+loading/empty/error states; operator edits and approve/reject actions via API;
+terminal cases read-only; evaluation page shows only measured artifacts or
+"Not yet measured". Details and manual QA:
+[docs/16_FRONTEND_DESIGN.md](docs/16_FRONTEND_DESIGN.md) and
+[app/README.md](app/README.md). A separate self-contained Stage 1 prototype exists
+in `visual-mvp/`.
 
 ## 15. Six Dashboard Pages (Full Target)
 
@@ -422,8 +425,9 @@ streamlit run app.py
 
 Live demo: <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
 
-**Full system (implemented seeds/validation/API shell; real orchestrator adapters,
-fixtures, index and UI remain later work):**
+**Full system (implemented seeds/validation/API shell and Streamlit dashboard;
+real orchestrator adapters, evaluation runner and final measured artifacts remain
+later work):**
 
 ```powershell
 python scripts/seed_db.py --init-only
@@ -440,9 +444,11 @@ python scripts/run_evaluation.py --split test --out experiments/run-001
 The default `triage.api.main:app` serves `/docs`, `/api/health`, resources, audit and
 an explicit not-measured evaluation summary, and returns safe `503` for
 pipeline/recompute routes until Member 3's orchestrator is injected through
-`create_app`. `validate_data.py` currently reports missing fixtures because
-`data/` holds placeholders; real fixtures/adapters/index/UI/evaluation commands
-remain pending Member 2/3/4 work.
+`create_app`. The six-page Streamlit dashboard in `app/` renders those safe
+errors and the not-measured evaluation state without mock data; frontend setup,
+testing and manual QA are documented in [app/README.md](app/README.md).
+Real orchestrator adapters and measured evaluation artifacts remain pending
+Member 2/3/4 integration work.
 
 ## 21. API Documentation
 
@@ -469,11 +475,12 @@ mypy
 python scripts/check_sensitive_files.py
 ```
 
-Current test suite contains unit tests in `tests/unit/` (contracts, settings,
-storage/seed, audit, repositories, dataset validation), 29 API/security tests in
-`tests/api/` and 4 end-to-end backend workflow tests in `tests/integration/` using
-fakes and temporary SQLite (178 tests passing offline). Real-model, Streamlit/E2E
-and measured evaluation tests remain planned. Target tests and metrics:
+Current test suite contains backend unit/API/integration tests using fakes and
+temporary SQLite, plus Member 4 frontend tests in `tests/frontend/` (HTTPX mock
+transport, helper logic, Streamlit `AppTest` page/flow/safety checks) and
+real-client FastAPI integration tests in `tests/integration/test_frontend_api.py`.
+**549 tests pass offline.** Real-model and measured-evaluation tests remain
+planned. Target tests and metrics:
 [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology
