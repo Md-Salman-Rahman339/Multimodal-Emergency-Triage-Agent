@@ -7,9 +7,12 @@ leaking raw response bodies, stack traces, or secrets.
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import replace
+from typing import Any, Protocol, runtime_checkable
 
 import httpx
+
+from app.config import FrontendConfig, load_frontend_config, normalize_api_base_url
 
 NETWORK_ERROR_CODE = "network_error"
 TIMEOUT_ERROR_CODE = "timeout"
@@ -151,11 +154,184 @@ def parse_json_object(response: httpx.Response) -> dict[str, Any]:
     return payload
 
 
+@runtime_checkable
+class TriageAPI(Protocol):
+    """Backend API operations consumed by the Streamlit pages."""
+
+    def post_text(self, text: str, operator_id: str | None = None) -> dict[str, Any]:
+        """Submit Bangla/Banglish emergency text."""
+        ...
+
+    def post_audio(
+        self,
+        file_bytes: bytes,
+        filename: str,
+        operator_id: str | None = None,
+        language: str = "bn",
+    ) -> dict[str, Any]:
+        """Submit an audio upload for transcription and triage processing."""
+        ...
+
+    def get_case(self, case_id: str) -> dict[str, Any]:
+        """Fetch full stored case detail."""
+        ...
+
+    def update_transcript(
+        self,
+        case_id: str,
+        transcript_edited: str,
+        operator_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist an operator transcript correction."""
+        ...
+
+    def update_fields(
+        self,
+        case_id: str,
+        updates: dict[str, Any],
+        operator_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist partial operator patient-field corrections."""
+        ...
+
+    def list_ambulances(self, status: str | None = None) -> dict[str, Any]:
+        """List simulated ambulances with an optional status filter."""
+        ...
+
+    def list_hospitals(self) -> dict[str, Any]:
+        """List simulated hospitals and facility availability."""
+        ...
+
+    def post_recommendation(self, case_id: str) -> dict[str, Any]:
+        """Request recommendation recomputation for an existing case."""
+        ...
+
+    def approve(
+        self,
+        case_id: str,
+        reviewer: str,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """Approve a pending-review case through the review endpoint."""
+        ...
+
+    def reject(
+        self,
+        case_id: str,
+        reviewer: str,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """Reject a pending-review case through the review endpoint."""
+        ...
+
+    def audit_logs(
+        self,
+        case_id: str | None = None,
+        event_type: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Query ordered audit events."""
+        ...
+
+    def evaluation_summary(self) -> dict[str, Any]:
+        """Return measured evaluation artifacts or the not-measured state."""
+        ...
+
+    def health(self) -> dict[str, Any]:
+        """Return non-sensitive backend health status."""
+        ...
+
+
+class HttpxTriageAPI:
+    """HTTPX implementation of :class:`TriageAPI` for the FastAPI backend."""
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        *,
+        config: FrontendConfig | None = None,
+        client: httpx.Client | None = None,
+    ) -> None:
+        resolved = config or load_frontend_config()
+        if base_url is not None:
+            resolved = replace(
+                resolved,
+                api_base_url=normalize_api_base_url(base_url),
+            )
+        self._config = resolved
+        self._owns_client = client is None
+        self._client = client or httpx.Client(
+            base_url=resolved.api_base_url,
+            timeout=httpx.Timeout(
+                resolved.read_timeout_seconds,
+                connect=resolved.connect_timeout_seconds,
+            ),
+            headers={"Accept": "application/json"},
+            follow_redirects=False,
+        )
+
+    @property
+    def config(self) -> FrontendConfig:
+        """Return the validated configuration used by this client."""
+        return self._config
+
+    def close(self) -> None:
+        """Close the underlying HTTPX client when owned by this instance."""
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> HttpxTriageAPI:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: Any | None = None,
+        data: dict[str, str] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            response = self._client.request(
+                method,
+                path,
+                json=json_body,
+                data=data,
+                files=files,
+                params=params,
+            )
+        except httpx.TimeoutException as exc:
+            raise APIError(
+                status_code=0,
+                code=TIMEOUT_ERROR_CODE,
+                message=("Backend request timed out. Check the API service and retry."),
+            ) from exc
+        except httpx.RequestError as exc:
+            raise APIError(
+                status_code=0,
+                code=NETWORK_ERROR_CODE,
+                message=(
+                    "Could not reach the backend API. "
+                    "Check that the API is running and retry."
+                ),
+            ) from exc
+        if not response.is_success:
+            raise parse_error_response(response)
+        return parse_json_object(response)
+
+
 __all__ = [
     "APIError",
+    "HttpxTriageAPI",
     "INVALID_RESPONSE_CODE",
     "NETWORK_ERROR_CODE",
     "TIMEOUT_ERROR_CODE",
+    "TriageAPI",
     "parse_error_response",
     "parse_json_object",
 ]
