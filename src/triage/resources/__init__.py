@@ -1,3 +1,7 @@
 """Virtual ambulance and hospital resource definitions."""
 
-# TODO(owner)
+from __future__ import annotations
+
+from triage.resources.ambulance_service import AmbulanceService
+
+__all__ = ["AmbulanceService"]
