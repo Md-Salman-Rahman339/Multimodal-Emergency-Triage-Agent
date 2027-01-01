@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import quote
 
 import httpx
 
@@ -359,6 +360,45 @@ class HttpxTriageAPI:
             "api/emergency/audio",
             data=form_data,
             files=files,
+        )
+
+    def get_case(self, case_id: str) -> dict[str, Any]:
+        """Fetch the stored case detail payload."""
+        encoded = quote(case_id, safe="")
+        return self._request("GET", f"api/emergency/{encoded}")
+
+    def update_transcript(
+        self,
+        case_id: str,
+        transcript_edited: str,
+        operator_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist an edited transcript and trigger backend re-extraction."""
+        payload: dict[str, Any] = {"transcript_edited": transcript_edited}
+        if operator_id is not None:
+            payload["operator_id"] = operator_id
+        encoded = quote(case_id, safe="")
+        return self._request(
+            "POST",
+            f"api/emergency/{encoded}/transcript",
+            json_body=payload,
+        )
+
+    def update_fields(
+        self,
+        case_id: str,
+        updates: dict[str, Any],
+        operator_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist partial operator corrections for patient fields."""
+        payload = dict(updates)
+        if operator_id is not None:
+            payload["operator_id"] = operator_id
+        encoded = quote(case_id, safe="")
+        return self._request(
+            "PUT",
+            f"api/emergency/{encoded}/fields",
+            json_body=payload,
         )
 
 
