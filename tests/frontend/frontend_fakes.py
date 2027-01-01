@@ -163,7 +163,7 @@ class FakeTriageAPI:
                 "notes": "Synthetic facility on diversion.",
             },
         ]
-        self.evaluation_summary: dict[str, Any] = {
+        self.evaluation_summary_payload: dict[str, Any] = {
             "status": "not_measured",
             "metrics": None,
             "message": "No evaluation run has been recorded.",
@@ -578,7 +578,7 @@ class FakeTriageAPI:
 
     def evaluation_summary(self) -> dict[str, Any]:
         self._record("evaluation_summary")
-        return copy.deepcopy(self.evaluation_summary)
+        return copy.deepcopy(self.evaluation_summary_payload)
 
     def health(self) -> dict[str, Any]:
         self._record("health")
