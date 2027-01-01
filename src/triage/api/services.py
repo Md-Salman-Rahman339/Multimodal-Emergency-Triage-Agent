@@ -36,6 +36,8 @@ from triage.storage.repository import (
     RecommendationHospitalRecord,
     RecommendationSourceRecord,
     SQLiteCaseRepository,
+    SQLiteHospitalRepository,
+    SQLiteProtocolRepository,
     SQLiteRecommendationRepository,
     SQLiteReviewRepository,
     SQLiteRouteRepository,
@@ -103,6 +105,8 @@ class EmergencyService:
         recommendations: SQLiteRecommendationRepository,
         routes: SQLiteRouteRepository,
         reviews: SQLiteReviewRepository,
+        protocols: SQLiteProtocolRepository,
+        hospitals: SQLiteHospitalRepository,
         audio_temp_dir: Path,
     ) -> None:
         self._settings = settings
@@ -112,6 +116,8 @@ class EmergencyService:
         self._recommendations = recommendations
         self._routes = routes
         self._reviews = reviews
+        self._protocols = protocols
+        self._hospitals = hospitals
         self._audio_temp_dir = audio_temp_dir
 
     def submit_text(
@@ -218,8 +224,11 @@ class EmergencyService:
         draft = result.draft
 
         if draft.sources:
-            self._recommendations.save_sources(
-                [
+            stored_sources: list[RecommendationSourceRecord] = []
+            for chunk in draft.sources:
+                if self._protocols.get_chunk(chunk.chunk_id) is None:
+                    continue
+                stored_sources.append(
                     RecommendationSourceRecord(
                         recommendation_id=recommendation.recommendation_id,
                         chunk_id=chunk.chunk_id,
@@ -227,14 +236,15 @@ class EmergencyService:
                         rank=chunk.rank,
                         cited_text=chunk.text,
                     )
-                    for chunk in draft.sources
-                ]
-            )
-
+                )
+            if stored_sources:
+                self._recommendations.save_sources(stored_sources)
         if draft.hospitals is not None:
             hospital_entries: list[RecommendationHospitalRecord] = []
             max_rank = 0
             for candidate in draft.hospitals.ranked:
+                if self._hospitals.get(candidate.hospital_id) is None:
+                    continue
                 max_rank = max(max_rank, candidate.rank)
                 hospital_entries.append(
                     RecommendationHospitalRecord(
@@ -252,6 +262,8 @@ class EmergencyService:
                 draft.hospitals.excluded,
                 start=max_rank + 1,
             ):
+                if self._hospitals.get(excluded.resource_id) is None:
+                    continue
                 hospital_entries.append(
                     RecommendationHospitalRecord(
                         recommendation_id=recommendation.recommendation_id,
@@ -263,7 +275,6 @@ class EmergencyService:
                     )
                 )
             self._recommendations.save_hospitals(hospital_entries)
-
         ambulance = draft.ambulance
         if ambulance is not None and ambulance.selected_ambulance_id is not None:
             case_origin = (

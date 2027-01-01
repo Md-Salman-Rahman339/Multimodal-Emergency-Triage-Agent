@@ -37,6 +37,7 @@ from triage.storage.repository import (
     SQLiteAmbulanceRepository,
     SQLiteCaseRepository,
     SQLiteHospitalRepository,
+    SQLiteProtocolRepository,
     SQLiteRecommendationRepository,
     SQLiteReviewRepository,
     SQLiteRouteRepository,
@@ -93,6 +94,7 @@ def create_app(
         else GuardedReviewRepository(review_repo, cases)
     )
     route_repo = routes or SQLiteRouteRepository(settings.db_path)
+    protocol_repo = SQLiteProtocolRepository(settings.db_path)
     summary_provider = evaluation_provider or FileEvaluationSummaryProvider(
         experiments_dir or Path("experiments")
     )
@@ -135,6 +137,8 @@ def create_app(
         recommendations=recommendation_repo,
         routes=route_repo,
         reviews=cast(SQLiteReviewRepository, guarded_reviews),
+        protocols=protocol_repo,
+        hospitals=hospital_repo,
         audio_temp_dir=audio_dir,
     )
 
