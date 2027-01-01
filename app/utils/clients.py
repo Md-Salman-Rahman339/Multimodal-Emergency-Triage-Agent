@@ -1,0 +1,161 @@
+"""HTTPX API client and typed error model for the Streamlit frontend.
+
+The client talks only to the configured FastAPI backend. It maps every backend
+error envelope into a safe :class:`APIError` that pages can render without
+leaking raw response bodies, stack traces, or secrets.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+NETWORK_ERROR_CODE = "network_error"
+TIMEOUT_ERROR_CODE = "timeout"
+INVALID_RESPONSE_CODE = "invalid_response"
+_MAX_ERROR_MESSAGE_LENGTH = 500
+
+
+class APIError(Exception):
+    """Typed, display-safe error raised for failed backend API calls."""
+
+    def __init__(
+        self,
+        *,
+        status_code: int,
+        code: str,
+        message: str,
+        details: list[dict[str, str]] | None = None,
+        correlation_id: str | None = None,
+    ) -> None:
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.details = list(details or [])
+        self.correlation_id = correlation_id or None
+        super().__init__(self.__str__())
+
+    @property
+    def is_unreachable(self) -> bool:
+        """Whether the request failed before a backend HTTP response arrived."""
+        return self.status_code == 0 and self.code in {
+            NETWORK_ERROR_CODE,
+            TIMEOUT_ERROR_CODE,
+        }
+
+    @property
+    def is_conflict(self) -> bool:
+        """Whether the backend rejected the operation due to state conflict."""
+        return self.status_code == 409
+
+    @property
+    def is_validation_error(self) -> bool:
+        """Whether the backend reported request validation details."""
+        return self.status_code == 422
+
+    def __str__(self) -> str:
+        prefix = f"{self.status_code} {self.code}" if self.status_code else self.code
+        return f"{prefix}: {self.message}"
+
+
+def _safe_text(value: Any, fallback: str) -> str:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned:
+            return cleaned[:_MAX_ERROR_MESSAGE_LENGTH]
+    return fallback
+
+
+def _parse_error_details(raw_details: Any) -> list[dict[str, str]]:
+    if not isinstance(raw_details, list):
+        return []
+    parsed: list[dict[str, str]] = []
+    for item in raw_details:
+        if not isinstance(item, dict):
+            continue
+        field = _safe_text(item.get("field"), "request")
+        reason = _safe_text(item.get("reason"), "invalid value")
+        parsed.append({"field": field, "reason": reason})
+    return parsed
+
+
+def _fallback_message(status_code: int) -> str:
+    fallback_by_status = {
+        404: "Resource not found.",
+        409: "Operation conflicts with the current case state.",
+        413: "Uploaded payload is too large.",
+        415: "Unsupported audio file type.",
+        422: "Request validation failed.",
+        503: "Backend service is unavailable.",
+    }
+    if status_code in fallback_by_status:
+        return fallback_by_status[status_code]
+    if 300 <= status_code < 400:
+        return "Backend returned an unexpected redirect."
+    if status_code >= 500:
+        return "Backend encountered an internal error."
+    return f"Backend request failed with status {status_code}."
+
+
+def parse_error_response(response: httpx.Response) -> APIError:
+    """Convert an unsuccessful HTTP response into a safe :class:`APIError`."""
+    header_correlation_id = response.headers.get("X-Correlation-ID", "").strip()
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+
+    code = f"http_{response.status_code}"
+    message = _fallback_message(response.status_code)
+    details: list[dict[str, str]] = []
+    correlation_id = header_correlation_id or None
+
+    if isinstance(payload, dict):
+        error_block = payload.get("error")
+        if isinstance(error_block, dict):
+            code = _safe_text(error_block.get("code"), code)
+            message = _safe_text(error_block.get("message"), message)
+            details = _parse_error_details(error_block.get("details"))
+            correlation_id = (
+                _safe_text(error_block.get("correlation_id"), "") or correlation_id
+            )
+    return APIError(
+        status_code=response.status_code,
+        code=code,
+        message=message,
+        details=details,
+        correlation_id=correlation_id,
+    )
+
+
+def parse_json_object(response: httpx.Response) -> dict[str, Any]:
+    """Parse a successful response body as a JSON object."""
+    header_correlation_id = response.headers.get("X-Correlation-ID", "").strip()
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise APIError(
+            status_code=response.status_code,
+            code=INVALID_RESPONSE_CODE,
+            message="Backend returned an unreadable response.",
+            correlation_id=header_correlation_id or None,
+        ) from exc
+    if not isinstance(payload, dict):
+        raise APIError(
+            status_code=response.status_code,
+            code=INVALID_RESPONSE_CODE,
+            message="Backend returned an unexpected response shape.",
+            correlation_id=header_correlation_id or None,
+        )
+    return payload
+
+
+__all__ = [
+    "APIError",
+    "INVALID_RESPONSE_CODE",
+    "NETWORK_ERROR_CODE",
+    "TIMEOUT_ERROR_CODE",
+    "parse_error_response",
+    "parse_json_object",
+]
