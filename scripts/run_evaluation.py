@@ -161,6 +161,17 @@ def transcribe_manifest(
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
+    if getattr(args, "system", False):
+        from triage.config.settings import Settings
+        from triage.evaluation.system_runner import run_system_evaluation
+
+        return run_system_evaluation(
+            Settings(),
+            split=args.split,
+            run_id=args.run_id,
+            output_root=args.experiments_dir,
+            latency_sample_size=args.latency_sample_size,
+        )
     if args.manifest is not None:
         if args.transcribe_model:
             hypotheses = transcribe_manifest(
@@ -189,6 +200,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--hypotheses", type=Path, default=None)
     parser.add_argument("--transcribe-model", default=None)
+    parser.add_argument(
+        "--system",
+        action="store_true",
+        help=(
+            "Run the offline system evaluation (extraction, retrieval, routing, "
+            "latency/safety) and write experiments/<run_id>/metrics.json"
+        ),
+    )
+    parser.add_argument("--run-id", default=None)
+    parser.add_argument("--experiments-dir", type=Path, default=Path("experiments"))
+    parser.add_argument("--latency-sample-size", type=int, default=10)
     parser.add_argument("--out", type=Path, default=None)
     return parser
 
