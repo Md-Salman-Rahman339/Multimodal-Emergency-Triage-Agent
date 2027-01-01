@@ -630,7 +630,7 @@ Start at [docs/README.md](docs/README.md). Highlights:
 - [09 ASR](docs/09_ASR_IMPLEMENTATION.md) | [10 NLP](docs/10_NLP_EXTRACTION.md) | [11 RAG](docs/11_RAG_IMPLEMENTATION.md) | [12 Algorithms](docs/12_ALGORITHM_DESIGN.md) | [13 Agent](docs/13_AI_AGENT_DESIGN.md) | [14 Safety](docs/14_SAFETY_ENGINEERING.md)
 - [17 Testing/Evaluation](docs/17_TESTING_AND_EVALUATION.md) | [18 Integration](docs/18_INTEGRATION_GUIDE.md) | [19 Deployment](docs/19_DEPLOYMENT_GUIDE.md) | [20 Viva](docs/20_VIVA_PREPARATION.md)
 - Member guides: [M1](docs/21_TEAM_MEMBER_1_GUIDE.md) | [M2](docs/22_TEAM_MEMBER_2_GUIDE.md) | [M3](docs/23_TEAM_MEMBER_3_GUIDE.md) | [M4](docs/24_TEAM_MEMBER_4_GUIDE.md)
-- [Learning Resources](docs/LEARNING_RESOURCES.md) | [Glossary](docs/GLOSSARY.md) | [Project Status](docs/project-status.md) | [Stage 1 Visual MVP](visual-mvp/README.md)
+- [Learning Resources](docs/LEARNING_RESOURCES.md) | [Glossary](docs/GLOSSARY.md) | [Project Status](docs/project-status.md) | [Remaining Tasks Guide](PROJECT_TASK_README.md) | [Stage 1 Visual MVP](visual-mvp/README.md)
 
 ## 29. Contributing
 
