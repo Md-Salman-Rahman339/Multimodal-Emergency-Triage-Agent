@@ -2,25 +2,47 @@
 
 ## 1. Status
 
-**Implemented (M1-07..M1-10, 2026-12-24).** The FastAPI application factory,
-dependency providers, transport schemas, error handlers, correlation-ID middleware
-and all documented routers exist in `src/triage/api/` and are tested offline with a
-fake orchestrator and temporary SQLite databases. The module-level `app` starts
-safely with a 503-only placeholder orchestrator until Member 3's real orchestrator
-is injected through `create_app`. The Stage 1 `visual-mvp/` remains separate and
-still reads CSV files directly. Owner: Member 1.
+**Implemented (M1-07..M1-10, 2026-12-24; full runtime wiring 2027-01-01).** The
+FastAPI application factory, dependency providers, transport schemas, error
+handlers, correlation-ID middleware and all documented routers exist in
+`src/triage/api/` and are tested offline with fake adapters, the real runtime and
+temporary SQLite databases. The module-level `app` now uses
+`triage.bootstrap.build_default_application`: startup seeds synthetic fixtures when
+needed, loads the synthetic road graph/resources/protocol chunks and wires the real
+`TriageOrchestrator` (regex or optional hybrid extraction, FAISS retrieval, A*/Dijkstra
+routing, ambulance/hospital services, deterministic safety, SQLite repositories).
+Audio/ASR remains deliberately deferred: the default runtime has no ASR adapter, so
+audio uploads return a pending-review case with `asr_failed` and all missing fields
+rather than claiming a transcript. The Stage 1 `visual-mvp/` remains separate and
+still reads CSV files directly. Owner: Member 1 with M4 integration.
 
 ### 1.1 Implemented Contract Notes
 
 - **Factory and DI:** `create_app(settings, orchestrator, cases, audit, ...)`
   accepts injected orchestrator/repositories and optional evaluation provider,
-  experiments directory, audio temp directory and `index_loaded` health flag.
-  `deps.py` reads dependencies from `app.state`; routers do not construct AI
-  adapters or write SQL.
+  experiments directory, audio temp directory, `index_loaded` health flag and
+  startup tasks. `deps.py` reads dependencies from `app.state`; routers do not
+  construct AI adapters or write SQL.
+- **Default runtime composition:** `src/triage/bootstrap.py` (`build_runtime`,
+  `LazyBackendRuntime`, `build_default_application`) seeds fixtures idempotently
+  (`ensure_seeded_database`), loads the graph from SQLite (CSV fallback), builds
+  `AmbulanceService`, `HospitalService`, `AStarDijkstraComparator`, the protocol
+  `ProtocolIndex`/`FAISSRetriever` with SQLite chunk persistence, chooses
+  `RegexExtractor` unless valid `LLM_*` settings exist (then `HybridExtractor`), and
+  injects catalogs, graph node IDs, location aliases, thresholds and `TOP_K`
+  (clamped to tool limit 10) into `TriageOrchestrator`. Health reports
+  `index_loaded: true` after startup initialization.
+- **Runtime settings:** `DATA_DIR` (`./data`), `EMBEDDING_BACKEND`
+  (`hash` deterministic offline default; `e5` for multilingual-e5), 
+  `PROTOCOL_INCLUDE_DRAFTS` (`true` for labelled draft simulation corpus) and
+  `AUTO_SEED_DATA` (`true`) were added with validation and tests.
 - **Application service:** `api/services.py` handles case creation, audio upload
   validation/temp storage, operator transcript/field edits, recommendation
-  recomputation, failure audit recording and aggregated case-detail loading. Routes
-  stay transport-focused.
+  recomputation, failure audit recording and aggregated case-detail loading. After
+  each pipeline/recompute outcome it persists stored recommendation sources
+  (only chunks present in SQLite), hospital ranking/exclusion rows (only hospitals
+  present in SQLite) and A*/Dijkstra route rows so `GET /api/emergency/{case_id}`
+  returns complete detail data. Routes stay transport-focused.
 - **Actual response models:** `EmergencyCaseResultResponse` is returned by
   `POST /api/emergency/text`, `POST /api/emergency/audio`,
   `POST /api/emergency/{case_id}/transcript`,
@@ -34,30 +56,38 @@ still reads CSV files directly. Owner: Member 1.
   `{"error":{"code","message","details","correlation_id"}}`; request/correlation IDs
   are preserved or generated and returned in `X-Correlation-ID`. Unexpected
   exceptions return a safe 500 `internal_error` envelope with no stack trace,
-  prompt, key or raw input.
-- **Audio uploads (provisional OD-01 resolution):** the API validates content type
-  against an allowlist (`wav`/`mp3`/`m4a`/`ogg`), enforces `MAX_UPLOAD_MB`, ignores
-  the client filename for storage, writes a generated temporary name, creates a case
-  with `audio_ref`, and delegates transcription/pipeline execution to the injected
-  orchestrator; the temp file is removed in `finally`. Audio duration/ASR failure
-  handling inside the orchestrator remains Member 2/3 integration work; a raised
-  orchestrator error marks an active new case `failed`, appends an `error` audit
-  event and returns the mapped safe error (currently `503 service_unavailable` for
-  dependency failures). This should be confirmed with M2/M3 before final integration.
+  prompt, key or raw input. Missing synthetic fixture data at startup maps to a
+  safe `503 service_unavailable`.
+- **Audio uploads (deferred ASR):** the API validates content type against an
+  allowlist (`wav`/`mp3`/`m4a`/`ogg`), enforces `MAX_UPLOAD_MB`, ignores the client
+  filename for storage, writes a generated temporary name, creates a case with
+  `audio_ref`, and removes the temp file in `finally`. With the deferred ASR
+  adapter, the orchestrator records `asr_failed` (and safe error audit metadata)
+  and proceeds with explicit unknowns/missing fields; transcript remains `null`.
 - **Review gate:** `POST /api/reviews/{case_id}/approve|reject` requires `reviewer`
-  and calls the transactional review repository. Only `pending_review` cases with
-  a pending recommendation can be decided; duplicate/invalid decisions return
-  `409 conflict`; terminal cases reject edits and recomputation with `409`.
+  and calls the transactional review repository. Default `create_app` wraps the
+  injected review repository with `GuardedReviewRepository` and the injected audit
+  repository with `GuardedAuditRepository` unless already guarded. Automated
+  reviewer identities (`agent`, `system`, `bot`, `orchestrator`, etc.) are rejected
+  with `409 conflict`; audit payloads are redacted and writes fail closed. Only
+  `pending_review` cases with a pending recommendation can be decided;
+  duplicate/invalid decisions return `409 conflict`; terminal cases reject edits
+  and recomputation with `409`.
 - **Resource/recommendation correctness:** listing endpoints read simulated
-  resources from SQLite. Availability/eligibility filtering and route selection
-  remain deterministic orchestrator/M4 responsibilities and are not bypassed by
-  any API route; `POST /api/recommendations` delegates to `Orchestrator.recompute`.
+  resources from SQLite. Member 4 deterministic services (`AStarDijkstraComparator`,
+  `AmbulanceService`, `HospitalService`) compute routing, filtering, selection and
+  exclusion reasons with deterministic tie-breaking; the API never bypasses them.
+  `POST /api/recommendations` delegates to `Orchestrator.recompute`.
 - **Evaluation summary:** `GET /api/evaluation/summary` returns
   `{"status":"not_measured","metrics":null,"message":"No evaluation run has been
   recorded."}` when no artifacts exist. The file-backed provider reads the newest
   `experiments/*/metrics.json` if present, sets `status="measured"` when absent in
   the artifact, strips path-like keys, and returns `503 service_unavailable` for
   unreadable/invalid artifacts; it never returns illustrative numbers.
+  `python scripts/run_evaluation.py --system [--run-id ...]` runs the offline
+  synthetic system evaluation and writes that artifact (extraction, retrieval,
+  A*/Dijkstra comparison, end-to-end latency and safety counts; WER omitted while
+  audio is deferred).
 - **Auth/local scope:** `API_KEY` exists in settings but request authentication is
   not enforced yet. The backend is local academic-simulation scope only; do not
   expose it publicly without an authentication/authorization design.
