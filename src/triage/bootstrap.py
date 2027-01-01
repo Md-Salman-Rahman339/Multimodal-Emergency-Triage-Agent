@@ -223,7 +223,11 @@ class LazyBackendRuntime:
         return self.initialize().orchestrator.recompute(case_id)
 
 
-def build_default_application(settings: Settings | None = None) -> FastAPI:
+def build_default_application(
+    settings: Settings | None = None,
+    *,
+    experiments_dir: Path | None = None,
+) -> FastAPI:
     """Build the FastAPI application wired to the real backend runtime."""
     from triage.api.main import create_app as _create_app
 
@@ -239,6 +243,7 @@ def build_default_application(settings: Settings | None = None) -> FastAPI:
         recommendations=SQLiteRecommendationRepository(resolved.db_path),
         reviews=SQLiteReviewRepository(resolved.db_path),
         routes=SQLiteRouteRepository(resolved.db_path),
+        experiments_dir=experiments_dir,
         startup_tasks=(lazy_runtime.initialize,),
     )
 
