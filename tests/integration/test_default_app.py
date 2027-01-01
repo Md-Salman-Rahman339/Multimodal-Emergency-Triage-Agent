@@ -28,7 +28,7 @@ def _settings(tmp_path: Path) -> Settings:
 def test_default_app_health_reports_loaded_index_and_seeded_resources(
     tmp_path: Path,
 ) -> None:
-    app = build_default_application(_settings(tmp_path))
+    app = build_default_application(\n        _settings(tmp_path),\n        experiments_dir=tmp_path / "empty-experiments",\n    )
     with TestClient(app) as client:
         health = client.get("/api/health")
         assert health.status_code == 200
@@ -50,7 +50,7 @@ def test_default_app_health_reports_loaded_index_and_seeded_resources(
 def test_default_app_runs_real_text_pipeline_and_persists_detail(
     tmp_path: Path,
 ) -> None:
-    app = build_default_application(_settings(tmp_path))
+    app = build_default_application(\n        _settings(tmp_path),\n        experiments_dir=tmp_path / "empty-experiments",\n    )
     with TestClient(app) as client:
         response = client.post(
             "/api/emergency/text",
@@ -112,7 +112,7 @@ def test_default_app_runs_real_text_pipeline_and_persists_detail(
 def test_default_app_recompute_and_operator_corrections_flow(
     tmp_path: Path,
 ) -> None:
-    app = build_default_application(_settings(tmp_path))
+    app = build_default_application(\n        _settings(tmp_path),\n        experiments_dir=tmp_path / "empty-experiments",\n    )
     with TestClient(app) as client:
         created = client.post(
             "/api/emergency/text",
@@ -142,3 +142,4 @@ def test_default_app_recompute_and_operator_corrections_flow(
         assert detail["sources"]
         assert detail["routes"]
         assert detail["case"]["status"] == "pending_review"
+
