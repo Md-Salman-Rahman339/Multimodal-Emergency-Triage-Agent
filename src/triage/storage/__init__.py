@@ -28,6 +28,14 @@ from triage.storage.repository import (
     SQLiteRouteRepository,
     StoredRoute,
 )
+from triage.storage.seed import (
+    SeedBundle,
+    SeedDataError,
+    database_has_resources,
+    ensure_seeded_database,
+    load_seed_data,
+    seed_database,
+)
 
 __all__ = [
     "SCHEMA_PATH",
@@ -44,13 +52,19 @@ __all__ = [
     "SQLiteRecommendationRepository",
     "SQLiteReviewRepository",
     "SQLiteRouteRepository",
+    "SeedBundle",
+    "SeedDataError",
     "StoredRoute",
     "append_audit_event",
     "connect",
+    "database_has_resources",
+    "ensure_seeded_database",
     "format_utc_timestamp",
     "get_schema_sql",
     "get_schema_version",
     "init_db",
+    "load_seed_data",
+    "seed_database",
     "transaction",
     "utc_now",
 ]
