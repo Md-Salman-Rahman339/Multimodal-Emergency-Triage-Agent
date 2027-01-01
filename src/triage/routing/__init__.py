@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from triage.routing.astar import astar
+from triage.routing.comparator import AStarDijkstraComparator
 from triage.routing.dijkstra import dijkstra
 from triage.routing.graph import Edge, Graph, Node, haversine_km
 from triage.routing.heuristics import (
@@ -12,6 +13,7 @@ from triage.routing.heuristics import (
 )
 
 __all__ = [
+    "AStarDijkstraComparator",
     "Edge",
     "Graph",
     "MAX_SYNTHETIC_SPEED_KMPH",
