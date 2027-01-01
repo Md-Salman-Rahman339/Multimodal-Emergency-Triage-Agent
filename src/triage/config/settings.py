@@ -30,9 +30,13 @@ class Settings(BaseSettings):
     )
 
     db_path: Path = Path("./data/triage.sqlite3")
+    data_dir: Path = Path("./data")
     log_level: LogLevel = "INFO"
     whisper_model_size: str = "small"
     embedding_model: str = "intfloat/multilingual-e5-base"
+    embedding_backend: Literal["hash", "e5"] = "hash"
+    protocol_include_drafts: bool = True
+    auto_seed_data: bool = True
     llm_provider: str = "provider-neutral"
     llm_api_key: SecretStr | None = None
     llm_model: str = "replace-me"
@@ -59,10 +63,27 @@ class Settings(BaseSettings):
             raise ValueError("db_path must be a file path, not a directory")
         return value
 
+    @field_validator("data_dir")
+    @classmethod
+    def _validate_data_dir(cls, value: Path) -> Path:
+        raw = str(value).strip()
+        if raw in {"", "."}:
+            raise ValueError("data_dir must be a non-empty directory path")
+        if "\x00" in raw:
+            raise ValueError("data_dir must not contain null bytes")
+        if value.exists() and not value.is_dir():
+            raise ValueError("data_dir must be a directory path, not a file")
+        return value
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _normalize_log_level(cls, value: object) -> object:
         return value.strip().upper() if isinstance(value, str) else value
+
+    @field_validator("embedding_backend", mode="before")
+    @classmethod
+    def _normalize_embedding_backend(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
 
     @field_validator("whisper_model_size", mode="before")
     @classmethod
@@ -109,6 +130,21 @@ class Settings(BaseSettings):
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("base URL must be an http(s) URL with a host")
         return cleaned
+
+    @property
+    def graph_dir(self) -> Path:
+        """Directory containing synthetic graph and resource CSV fixtures."""
+        return self.data_dir / "graph"
+
+    @property
+    def protocols_dir(self) -> Path:
+        """Directory containing synthetic protocol Markdown and provenance."""
+        return self.data_dir / "protocols"
+
+    @property
+    def scenarios_dir(self) -> Path:
+        """Directory containing synthetic scenario splits."""
+        return self.data_dir / "scenarios"
 
 
 __all__ = ["LogLevel", "Settings"]
