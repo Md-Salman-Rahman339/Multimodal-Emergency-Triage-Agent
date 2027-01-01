@@ -10,8 +10,8 @@ with the implementation described below; the empty scaffold files
 remain untouched and unused.
 
 - **Academic simulation only.** Synthetic data. Not for real emergencies. Human
-  review is required. The disclaimer banner is rendered on every page by
-  `app/app.py`.
+  review is required. Backend disclaimer fields remain in API responses; the
+  persistent UI banner was removed from the Streamlit shell on 2027-01-01.
 - `visual-mvp/` remains a separate self-contained Stage 1 prototype reading CSV
   files. The full dashboard never reads those CSVs, never displays illustrative
   evaluation numbers, and never imports backend storage/model modules.
@@ -28,7 +28,7 @@ remain untouched and unused.
 app/
     __init__.py
     app.py                      # page config, env validation, sidebar, st.navigation,
-                                # persistent safety banner, selected page runner
+                                # selected page runner
     config.py                   # FrontendConfig, API_BASE_URL and MAX_UPLOAD_MB validation
     pages/
         1_Emergency_Control_Center.py
@@ -39,7 +39,7 @@ app/
         6_Evaluation_Dashboard.py
     components/
         __init__.py
-        banner.py               # safety banner, safe API error, loading/empty/read-only states
+        banner.py               # safe API error, loading/empty/read-only states
         cards.py                # metric cards, status badges, key/value, flags, missing fields
         tables.py               # pandas data tables and audit event tables
         map_view.py             # explicitly synthetic route node-sequence schematic
@@ -77,8 +77,8 @@ Dependency rules enforced by review and static tests:
 
 ## 3. Global UX and Safety Rules
 
-- Persistent banner on every page: "Academic simulation only. Synthetic data.
-  Not for real emergencies. Human review required."
+- Persistent banner on every page was removed from the UI on 2027-01-01 per
+  explicit owner request; backend API disclaimer fields remain in responses.
 - `unknown`/`null`/missing values always render as "Unknown"; empty missing-field
   lists render as "None" because the backend computed that list. Evaluation
   absence renders as "Not yet measured".
@@ -253,9 +253,9 @@ Implemented tests:
   `test_patient_extraction.py`, `test_ambulance_routing.py`,
   `test_hospital_recommendation.py`, `test_evaluation_dashboard.py` (Streamlit
   `AppTest` with injected fake client, empty/error/terminal/review states).
-- `tests/frontend/test_app_shell_and_safety.py` - app shell banner/navigation,
-  invalid config error, full intake -> edit -> approve UI flow, static forbidden
-  operation/import/URL checks, session secret checks.
+- `tests/frontend/test_app_shell_and_safety.py` - app shell navigation/banner-removal
+  regression, invalid config error, full intake -> edit -> approve UI flow, static
+  forbidden operation/import/URL checks, session secret checks.
 - `tests/integration/test_frontend_api.py` - real `HttpxTriageAPI` against the
   FastAPI app via `TestClient`: text/audio workflows, transcript/field updates,
   approve/reject, duplicate 409, validation 404/415/422, unavailable-orchestrator
@@ -314,8 +314,8 @@ data seeded if available.
 
 1. Start backend: `$env:PYTHONPATH = "src"; uvicorn triage.api.main:app --reload --port 8000`.
 2. Start frontend: `$env:API_BASE_URL = "http://127.0.0.1:8000"; streamlit run app/app.py`.
-3. Confirm the safety banner appears on all six sidebar pages and the sidebar
-   shows the backend API URL and operator ID.
+3. Confirm the removed safety-banner text is absent from all six pages and the
+   sidebar shows the backend API URL and operator ID.
 4. Page 1: verify empty-session guidance, resource metrics (0 available/empty if
    no data), and safe error state if the backend is stopped.
 5. Page 2: submit synthetic Bangla/Banglish text; verify case ID is selected,

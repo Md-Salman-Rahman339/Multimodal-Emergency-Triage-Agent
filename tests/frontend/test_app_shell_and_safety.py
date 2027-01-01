@@ -10,7 +10,6 @@ import pytest
 pytest.importorskip("streamlit")
 pytest.importorskip("plotly")
 
-from app.utils.constants import SAFETY_BANNER_TEXT
 from frontend_fakes import FakeTriageAPI
 from streamlit.testing.v1 import AppTest
 
@@ -96,19 +95,28 @@ def test_frontend_never_fabricates_evaluation_numbers_or_reads_demo_data() -> No
     combined = evaluation_source + evaluation_utils
     assert "No illustrative or demo metrics are shown" in combined
     assert "Not yet measured" in combined
-    assert SAFETY_BANNER_TEXT == (
+
+
+def test_frontend_ui_does_not_render_removed_safety_banner_text() -> None:
+    removed_text = (
         "Academic simulation only. Synthetic data. Not for real emergencies. "
         "Human review required."
     )
+    for path in _all_app_source_files():
+        assert removed_text not in path.read_text(encoding="utf-8")
 
 
-def test_app_shell_renders_default_page_with_safety_banner() -> None:
+def test_app_shell_renders_default_page_without_safety_banner() -> None:
     fake = FakeTriageAPI()
     app = AppTest.from_file(str(APP_ENTRY), default_timeout=20)
     app.session_state["api_client"] = fake
     app.run()
     assert not app.exception
-    assert any(SAFETY_BANNER_TEXT in item.value for item in app.warning)
+    assert not any(
+        "Academic simulation only. Synthetic data. Not for real emergencies."
+        in item.value
+        for item in app.warning
+    )
     assert app.title[0].value == "Emergency Control Center"
     assert any(call[0] == "list_ambulances" for call in fake.calls)
 

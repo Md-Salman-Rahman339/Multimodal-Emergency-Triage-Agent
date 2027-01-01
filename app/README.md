@@ -14,7 +14,7 @@ database/model modules, or displays fabricated evaluation metrics. The separate
 ```text
 app/
     app.py                 # entry point: page config, env validation, sidebar,
-                           # st.navigation over six pages, persistent safety banner
+                           # st.navigation over six pages
     config.py              # validated FrontendConfig (API_BASE_URL, MAX_UPLOAD_MB)
     pages/
         1_Emergency_Control_Center.py
@@ -24,7 +24,7 @@ app/
         5_Hospital_Recommendation.py
         6_Evaluation_Dashboard.py
     components/
-        banner.py          # safety banner, safe API errors, loading/empty/read-only
+        banner.py          # safe API errors, loading/empty/read-only states
         cards.py           # metric cards, status badges, flags, missing fields
         tables.py          # pandas tables + audit log table
         map_view.py        # synthetic route node-sequence schematic (no fake map)
@@ -206,7 +206,8 @@ $env:PYTHONPATH = "src"
 ## 8. Manual QA Checklist
 
 1. Start backend and frontend with commands in section 3.
-2. Verify the safety banner and sidebar API URL/operator ID on all six pages.
+2. Verify the removed safety-banner text is absent and sidebar API URL/operator ID
+   appear on all six pages.
 3. Control Center: check empty-session guidance, resource metrics, and safe error
    with the backend stopped.
 4. Emergency Input: submit Bangla/Banglish text; verify case ID, status, and

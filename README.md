@@ -295,8 +295,8 @@ Implemented contract notes: [docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_
 
 Full dashboard in `app/` is **implemented** (Member 4) and calls the FastAPI
 backend only through the HTTPX client in `app/utils/clients.py` (no direct DB,
-CSV, or model imports). Persistent safety banner; explicit Unknown/missing and
-loading/empty/error states; operator edits and approve/reject actions via API;
+CSV, or model imports). Explicit Unknown/missing and loading/empty/error states;
+operator edits and approve/reject actions via API;
 terminal cases read-only; evaluation page shows only measured artifacts or
 "Not yet measured". Details and manual QA:
 [docs/16_FRONTEND_DESIGN.md](docs/16_FRONTEND_DESIGN.md) and
