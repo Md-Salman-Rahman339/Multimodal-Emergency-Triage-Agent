@@ -11,7 +11,8 @@ Academic simulation only. Not for real emergencies.
 ### Known limitations
 
 - SR-06 (conflicting information) is only partial.
-- SR-17 and SR-19 are not yet enforced end to end; the storage and API code needs wiring.
+- SR-17 (human-only review) and SR-19 (redacted fail-closed audit) are enforced in
+  the default API application via `GuardedReviewRepository` / `GuardedAuditRepository`.
 - The audit record and recommendation are saved in separate transactions.
 - Retrieval scores do not reliably separate out-of-scope questions.
 - The real-model RAG vs LLM experiment has not been run.
@@ -54,8 +55,11 @@ The language model coordinates only allowlisted tools and may compose text from
 validated tool outputs; it never determines route costs, availability, hospital
 eligibility, safety outcomes, or review state. Evaluation uses separated synthetic
 development and held-out data with defined metrics and comparison experiments.
-Current measured results are not yet available; no numbers in this repository are
-claimed as evaluation results. See [docs/project-status.md](docs/project-status.md).
+No measured results are committed to the repository. The offline system evaluation
+runner (`python scripts/run_evaluation.py --system`) computes synthetic extraction,
+retrieval, A*/Dijkstra, latency and safety metrics on demand and writes gitignored
+`experiments/<run>/metrics.json` artifacts consumed by the evaluation dashboard.
+See [docs/project-status.md](docs/project-status.md).
 
 ## 2. Problem Statement
 
@@ -121,13 +125,13 @@ clinical validation; no real-time data.
 | Application settings in `src/triage/config/` | **Implemented** (validated `.env` loading, secret-safe `SecretStr`; offline tests passing) |
 | SQLite storage (`src/triage/storage/`, `scripts/seed_db.py`) | **Implemented** (`schema.sql`, `db.py`, repositories, ordered audit log, transactional/idempotent `seed_db.py`; offline tests passing) |
 | Synthetic dataset validation (`scripts/validate_data.py`) | **Implemented** (graph/connectivity, resources, scenarios/gold, split leakage, provenance and PII checks; completed and tested M1-06) |
-| FastAPI backend in `src/triage/api/` | **Implemented with injected fakes** (`main.py`, DI `deps.py`, error envelope, schemas, services and all documented routers; API + integration tests pass; real M2/M3/M4 orchestrator/adapters pending) |
-| ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Planned** |
-| RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Planned** |
-| Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Planned** |
+| FastAPI backend in `src/triage/api/` | **Implemented** (routes, DI, error envelope, guarded audit/review, transcription/field/review endpoints and artifact persistence; default application wired to the real runtime via `triage.bootstrap`; text pipeline + tests passing; audio/ASR wiring deferred) |
+| ASR (`speech/`), NLP extraction (`nlp/`, `llm/`) | **Implemented** (Bangla normalization, regex/hybrid extraction, optional OpenAI-compatible LLM adapter, audio preprocessing/whisper adapter; default runtime uses regex unless LLM settings are configured; audio runtime wiring deferred) |
+| RAG (`rag/`), agent (`agent/`), safety (`safety/`) | **Implemented and wired** (FAISS protocol retrieval with SQLite chunk persistence, bounded orchestrator, SR-01..SR-21 deterministic safety, escalation, guarded audit/review; default runtime uses deterministic `hash` embedder unless `EMBEDDING_BACKEND=e5`) |
+| Routing A*/Dijkstra (`routing/`), resources (`resources/`) | **Implemented** (validated CSV/SQLite graph, admissible haversine heuristic, deterministic Dijkstra/A*, comparator, ambulance selection and hospital eligibility/ranking with explicit exclusion reasons; fixture + service tests passing) |
 | Full Streamlit dashboard in `app/` | **Implemented** (six API-backed pages, HTTPX client, shared components, review controls, measured-only evaluation view; see [docs/16_FRONTEND_DESIGN.md](docs/16_FRONTEND_DESIGN.md) and [app/README.md](app/README.md); UI + integration tests passing) |
-| Evaluation harness (`scripts/run_evaluation.py`) | **Planned** |
-| Tests | **In progress** (549 passing offline: backend unit/API/integration tests plus frontend HTTPX client, helper, Streamlit `AppTest`, and FastAPI integration tests; real-model and measured-evaluation tests still planned) |
+| Evaluation harness (`scripts/run_evaluation.py`) | **Implemented** (M2 extraction/WER modes plus `--system` offline synthetic extraction, retrieval, A*/Dijkstra, latency and safety runner writing `experiments/<run>/metrics.json`) |
+| Tests | **In progress** (603 passing offline: backend unit/API/integration, frontend HTTPX client/helper/Streamlit `AppTest`, real-runtime API/frontend integration, and system evaluation artifact tests; real-model ASR/LLM tests still optional/planned) |
 
 The parent scaffold's package layout is canonical: `src/triage/...`. The project
 brief's alternative names (`backend/`, `ai/`, `algorithms/`, `services/`,
@@ -278,10 +282,14 @@ text/audio, case detail, transcript edit, field correction, ambulance/hospital
 listing, recommendation recompute, review approve/reject, audit logs, evaluation
 summary and health. The common error envelope carries safe messages and correlation
 IDs; terminal/review state transitions are enforced server-side and only review
-endpoints can approve or reject. The module-level app starts safely with a 503
-placeholder orchestrator until real adapters are injected; all routes are tested
-offline with `tests/fakes.py` and temporary SQLite. Implemented contract notes:
-[docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md).
+endpoints can approve or reject. The module-level `app` now builds the real runtime
+through `triage.bootstrap.build_default_application`, auto-seeds synthetic fixtures,
+loads the SQLite graph/resources/protocol chunks and runs the real text pipeline;
+`create_app` still supports injected fakes for tests. Default audit/review
+repositories are wrapped by Member 3's guarded redaction and human-only review
+wrappers. Audio processing is deliberately deferred (no ASR adapter in the default
+runtime; audio cases record `asr_failed` and preserve unknown fields honestly).
+Implemented contract notes: [docs/15_BACKEND_API_DESIGN.md](docs/15_BACKEND_API_DESIGN.md).
 
 ## 14. Frontend Architecture
 
@@ -315,7 +323,7 @@ in `visual-mvp/`.
 
 ```text
 .
-|-- src/triage/            # Full-system package (core contracts implemented; other modules placeholders)
+|-- src/triage/            # Full-system package (contracts, API, storage, AI, routing/resources implemented)
 |   |-- core/              # Pydantic contracts, enums, exceptions (shared)
 |   |-- config/            # Settings from environment
 |   |-- api/               # FastAPI app + routes (Member 1)
@@ -329,7 +337,7 @@ in `visual-mvp/`.
 |   |-- routing/           # Graph, A*, Dijkstra (Member 4)
 |   |-- resources/         # Ambulance/hospital services (Member 4)
 |   `-- evaluation/        # Metrics + runner (all; M4 lead)
-|-- app/                   # Full Streamlit dashboard (planned; M4)
+|-- app/                   # Full Streamlit dashboard (implemented; M4)
 |-- visual-mvp/            # Stage 1 self-contained Streamlit prototype (implemented)
 |-- data/                  # Synthetic scenarios, audio manifest, graph, protocols
 |-- scripts/               # generate, validate, seed, build_index, run_evaluation
@@ -394,6 +402,10 @@ Copy `.env.example` to `.env` and edit locally; never commit `.env`.
 | `LLM_MODEL` | Model identifier |
 | `WHISPER_MODEL_SIZE` | faster-whisper model size (default `small`) |
 | `EMBEDDING_MODEL` | `intfloat/multilingual-e5-base` |
+| `EMBEDDING_BACKEND` | `hash` (deterministic offline embedder default) or `e5` |
+| `PROTOCOL_INCLUDE_DRAFTS` | Include labelled draft protocols for local simulation (default `true`) |
+| `AUTO_SEED_DATA` | Idempotently seed synthetic fixtures on startup (default `true`) |
+| `DATA_DIR` | Synthetic fixtures root (default `./data`) |
 | `DB_PATH` | SQLite path (default `./data/triage.sqlite3`) |
 | `API_KEY` | Optional API auth placeholder (unused initially) |
 | `ESCALATION_CONFIDENCE_THRESHOLD` | Review-escalation policy threshold (not calibrated) |
@@ -425,9 +437,9 @@ streamlit run app.py
 
 Live demo: <https://md-salman-rahman339-multimodal-emergency--visual-mvpapp-457ttz.streamlit.app/>
 
-**Full system (implemented seeds/validation/API shell and Streamlit dashboard;
-real orchestrator adapters, evaluation runner and final measured artifacts remain
-later work):**
+**Full system (implemented seeds/validation/API shell, real text runtime and
+Streamlit dashboard; audio/ASR wiring and optional real-model runs remain later
+work):**
 
 ```powershell
 python scripts/seed_db.py --init-only
@@ -441,14 +453,16 @@ streamlit run app/app.py
 python scripts/run_evaluation.py --split test --out experiments/run-001
 ```
 
-The default `triage.api.main:app` serves `/docs`, `/api/health`, resources, audit and
-an explicit not-measured evaluation summary, and returns safe `503` for
-pipeline/recompute routes until Member 3's orchestrator is injected through
-`create_app`. The six-page Streamlit dashboard in `app/` renders those safe
-errors and the not-measured evaluation state without mock data; frontend setup,
-testing and manual QA are documented in [app/README.md](app/README.md).
-Real orchestrator adapters and measured evaluation artifacts remain pending
-Member 2/3/4 integration work.
+The default `triage.api.main:app` serves `/docs`, `/api/health`, resources, audit,
+a real text processing pipeline (regex/hybrid extraction, FAISS retrieval,
+A*/Dijkstra routing, ambulance/hospital services, deterministic safety and human
+review), and an explicit not-measured evaluation summary until an artifact exists.
+`python scripts/run_evaluation.py --system --run-id dev-system` writes a real
+synthetic measured artifact under `experiments/` that the API and evaluation
+dashboard serve. The six-page Streamlit dashboard in `app/` consumes those APIs;
+frontend setup, testing and manual QA are documented in [app/README.md](app/README.md).
+Audio/ASR runtime wiring remains deferred; audio cases stay pending review with
+explicit `asr_failed`/unknown fields and never claim a transcript.
 
 ## 21. API Documentation
 
@@ -476,11 +490,11 @@ python scripts/check_sensitive_files.py
 ```
 
 Current test suite contains backend unit/API/integration tests using fakes and
-temporary SQLite, plus Member 4 frontend tests in `tests/frontend/` (HTTPX mock
-transport, helper logic, Streamlit `AppTest` page/flow/safety checks) and
-real-client FastAPI integration tests in `tests/integration/test_frontend_api.py`.
-**549 tests pass offline.** Real-model and measured-evaluation tests remain
-planned. Target tests and metrics:
+temporary SQLite, real-runtime composition/default-application tests, graph/
+A*/Dijkstra/ambulance/hospital service tests, protocol-index and evaluation-runner
+tests, Member 4 frontend tests in `tests/frontend/`, and real client/default-app
+integration tests in `tests/integration/`. **603 tests pass offline.** Real-model
+ASR/LLM tests remain optional/planned. Target tests and metrics:
 [docs/17_TESTING_AND_EVALUATION.md](docs/17_TESTING_AND_EVALUATION.md).
 
 ## 23. Evaluation Methodology

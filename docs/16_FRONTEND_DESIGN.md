@@ -15,10 +15,12 @@ remain untouched and unused.
 - `visual-mvp/` remains a separate self-contained Stage 1 prototype reading CSV
   files. The full dashboard never reads those CSVs, never displays illustrative
   evaluation numbers, and never imports backend storage/model modules.
-- The default `triage.api.main:app` safe orchestrator returns `503
-  service_unavailable` for intake/recompute routes until the real orchestrator is
-  injected. The dashboard shows that safe error envelope (message, code,
-  correlation ID) and does not fall back to mock data.
+- The default `triage.api.main:app` now wires the real text runtime through
+  `triage.bootstrap` (auto-seeded synthetic fixtures, extraction, protocol
+  retrieval, A*/Dijkstra routing, ambulance/hospital services, deterministic safety
+  and guarded review/audit). Audio/ASR remains deferred and is reported honestly as
+  `asr_failed` + unknown fields. The dashboard still renders any backend `503`
+  envelope safely and never falls back to mock data.
 
 ## 2. Implemented Architecture
 
@@ -268,11 +270,11 @@ $env:PYTHONPATH = "src"
 .venv\Scripts\python.exe -m mypy
 ```
 
-Latest verification: **549 passed** (395 baseline + 154 new frontend/integration
-tests), `ruff check .` passed, `mypy` passed with no issues in 57 source files,
-and `ruff format --check app tests/frontend tests/integration/test_frontend_api.py`
-passed (48 files formatted). The full-repository `ruff format --check .` still
-reports the pre-existing unrelated baseline formatting issue in
+Latest verification: **603 passed** offline (395 backend baseline + 154 frontend
+tests + backend/runtime/integration and evaluation-runner tests), `ruff check .`
+passed, `mypy` passed with no issues in 69 source files, and frontend/test/source
+formatting passed. The full-repository `ruff format --check .` still reports only
+the pre-existing unrelated baseline formatting issue in
 `docs/member_2_task_left.md` (Member 2 documentation), which was not modified.
 
 ## 9. Known Limitations and Backend Dependencies
@@ -289,12 +291,14 @@ reports the pre-existing unrelated baseline formatting issue in
   inputs validated by the backend.
 - Evaluation artifact schema is open (`metrics` is a free-form dict); the UI maps
   known key prefixes into documented groups and shows unmatched measured keys
-  under "Other measured metrics" rather than dropping them. No evaluation runner
-  has produced production artifacts yet, so the dashboard currently shows the
-  not-measured state in normal operation.
-- The default `triage.api.main:app` returns 503 for intake/recompute until the
-  Member 3 orchestrator/adapters are injected; UI flows require a configured
-  backend for write actions.
+  under "Other measured metrics" rather than dropping them. The offline
+  `scripts/run_evaluation.py --system` runner produces measured synthetic
+  extraction/retrieval/routing/latency/safety metrics; WER and tool-call groups
+  remain "Not yet measured" while audio is deferred and no real LLM run exists.
+- The default `triage.api.main:app` wires the real text runtime; audio/ASR runtime
+  wiring is deferred (audio cases record `asr_failed` and explicit unknowns).
+  Optional hybrid LLM extraction requires valid `LLM_*` settings; the default
+  embedding backend is deterministic offline `hash` unless `EMBEDDING_BACKEND=e5`.
 - Request authentication (`API_KEY`) is not enforced by the backend yet; the
   dashboard is local academic-simulation scope only.
 - Streamlit `>=1.33` is supported; the newer installed Streamlit emits a
@@ -328,9 +332,9 @@ data seeded if available.
    repeat rejection on a fresh case; confirm duplicate/invalid decisions show the
    safe conflict message.
 9. Page 6: before artifacts exist verify "Not yet measured" for every metric
-   group and no charts; after a real evaluation artifact exists
-   (`experiments/<run>/metrics.json`), verify metadata and only measured values
-   appear.
+   group and no charts; run
+   `python scripts/run_evaluation.py --system --run-id dev-system` and verify
+   measured metadata/values appear only from `experiments/<run>/metrics.json`.
 10. With the backend stopped or returning 503, verify each page shows a safe
     error with correlation ID and does not show mock data.
 

@@ -197,3 +197,28 @@ API key.
 18. Database/runtime quality fixes from end-to-end verification.
 19. Backend API/database documentation updates.
 20. Final runtime documentation, .env example and verification record.
+
+## 6. Final Verification Record
+
+Verified on 2027-01-01 with the repository `.venv`:
+
+- `PYTHONPATH=src pytest -q`: **603 passed**, 1 third-party Starlette/httpx warning.
+- `ruff check .`: **All checks passed**.
+- `mypy`: **Success: no issues found in 69 source files**.
+- `ruff format --check src/triage tests scripts`: **139 files formatted**
+  (the repository-wide check retains the unrelated pre-existing
+  `docs/member_2_task_left.md` baseline formatting issue).
+- Real default application (`triage.bootstrap.build_default_application`) on a
+  temporary SQLite DB: startup seeds 36 nodes / 68 CSV edges (135 directed edges) /
+  8 ambulances / 5 hospitals / 6 draft protocol documents, builds the protocol
+  index with chunk persistence, processes Bangla text to `pending_review`, stores
+  citations/hospital entries/routes, supports operator corrections/recompute and
+  human-only approve/reject, and rejects automated reviewers with `409`.
+- Deferred audio path verified: audio uploads create pending-review cases with
+  `asr_failed`, explicit missing fields and `transcript: null` (never a fabricated
+  transcript).
+- Offline system evaluation (`scripts/run_evaluation.py --system`) writes
+  `experiments/<run_id>/metrics.json` and is served by
+  `GET /api/evaluation/summary`; the frontend evaluation parser renders measured
+  extraction/retrieval/routing/latency/safety groups while WER/tool-call groups
+  remain "Not yet measured".
