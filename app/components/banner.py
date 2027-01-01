@@ -1,4 +1,4 @@
-"""Persistent safety banner, safe API error rendering and shared page states."""
+"""Safe API error rendering, page headers and shared page states."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from contextlib import contextmanager
 import streamlit as st
 
 from app.utils.clients import APIError
-from app.utils.constants import SAFETY_BANNER_TEXT
 
 
 def format_api_error(error: APIError) -> str:
@@ -28,11 +27,6 @@ def format_api_error(error: APIError) -> str:
     if error.correlation_id:
         lines.append(f"Correlation ID: {error.correlation_id}")
     return "\n\n".join(lines)
-
-
-def render_safety_banner() -> None:
-    """Show the mandatory academic-simulation disclaimer on every page."""
-    st.warning(SAFETY_BANNER_TEXT)
 
 
 def render_api_error(error: APIError, *, retry_hint: bool = True) -> None:
@@ -79,5 +73,4 @@ __all__ = [
     "render_empty_state",
     "render_page_header",
     "render_read_only_notice",
-    "render_safety_banner",
 ]

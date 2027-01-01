@@ -9,11 +9,6 @@ from __future__ import annotations
 
 from typing import Final
 
-SAFETY_BANNER_TEXT: Final[str] = (
-    "Academic simulation only. Synthetic data. Not for real emergencies. "
-    "Human review required."
-)
-
 EXAMPLE_EMERGENCY_TEXT: Final[str] = (
     "আমার বাবা হঠাৎ বুকে ব্যথা নিয়ে পড়ে গেছেন। আমরা মিরপুর ১০ নম্বরে আছি।"
 )

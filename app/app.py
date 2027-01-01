@@ -1,9 +1,8 @@
 """Streamlit entry point for the full-system emergency triage dashboard.
 
 This shell configures the page, validates frontend environment settings, owns
-the single navigation system for the six pages, renders the persistent
-academic-simulation banner, and runs the selected page. It performs no direct
-database or model access.
+the single navigation system for the six pages, and runs the selected page. It
+performs no direct database or model access.
 """
 
 from __future__ import annotations
@@ -23,7 +22,6 @@ if _existing_app_module is not None and not hasattr(_existing_app_module, "__pat
 
 import streamlit as st  # noqa: E402
 
-from app.components.banner import render_safety_banner  # noqa: E402
 from app.config import FrontendConfigError  # noqa: E402
 from app.utils.runtime import get_frontend_config  # noqa: E402
 from app.utils.session import (  # noqa: E402
@@ -108,7 +106,6 @@ def main() -> None:
         ),
     ]
     selected_page = st.navigation(pages)
-    render_safety_banner()
     selected_page.run()
 
 
