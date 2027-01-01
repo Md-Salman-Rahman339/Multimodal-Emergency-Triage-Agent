@@ -11,7 +11,7 @@ from uuid import uuid4
 from pydantic import ValidationError as PydanticValidationError
 
 from triage.config.settings import Settings
-from triage.core.enums import CaseStatus, ExtractionMethod, InputType
+from triage.core.enums import Algorithm, CaseStatus, ExtractionMethod, InputType
 from triage.core.exceptions import (
     ConflictError,
     InternalError,
@@ -36,6 +36,8 @@ from triage.storage.repository import (
     RecommendationHospitalRecord,
     RecommendationSourceRecord,
     SQLiteCaseRepository,
+    SQLiteHospitalRepository,
+    SQLiteProtocolRepository,
     SQLiteRecommendationRepository,
     SQLiteReviewRepository,
     SQLiteRouteRepository,
@@ -103,6 +105,8 @@ class EmergencyService:
         recommendations: SQLiteRecommendationRepository,
         routes: SQLiteRouteRepository,
         reviews: SQLiteReviewRepository,
+        protocols: SQLiteProtocolRepository,
+        hospitals: SQLiteHospitalRepository,
         audio_temp_dir: Path,
     ) -> None:
         self._settings = settings
@@ -112,6 +116,8 @@ class EmergencyService:
         self._recommendations = recommendations
         self._routes = routes
         self._reviews = reviews
+        self._protocols = protocols
+        self._hospitals = hospitals
         self._audio_temp_dir = audio_temp_dir
 
     def submit_text(
@@ -199,11 +205,105 @@ class EmergencyService:
         stored = self._cases.get(case_id)
         if stored is None:
             raise InternalError("Case disappeared after pipeline execution")
+        self._persist_recommendation_artifacts(stored, result)
         return ProcessingOutcome(
             case=stored,
             result=result,
             audit_events=self._audit.list_for_case(case_id),
         )
+
+    def _persist_recommendation_artifacts(
+        self,
+        case: CaseRecord,
+        result: OrchestrationResult,
+    ) -> None:
+        """Persist stored citations, hospital rankings and route rows."""
+        recommendation = self._recommendations.get_latest_for_case(case.case_id)
+        if recommendation is None:
+            return
+        draft = result.draft
+
+        if draft.sources:
+            stored_sources: list[RecommendationSourceRecord] = []
+            for chunk in draft.sources:
+                if self._protocols.get_chunk(chunk.chunk_id) is None:
+                    continue
+                stored_sources.append(
+                    RecommendationSourceRecord(
+                        recommendation_id=recommendation.recommendation_id,
+                        chunk_id=chunk.chunk_id,
+                        similarity_score=chunk.similarity,
+                        rank=chunk.rank,
+                        cited_text=chunk.text,
+                    )
+                )
+            if stored_sources:
+                self._recommendations.save_sources(stored_sources)
+        if draft.hospitals is not None:
+            hospital_entries: list[RecommendationHospitalRecord] = []
+            max_rank = 0
+            for candidate in draft.hospitals.ranked:
+                if self._hospitals.get(candidate.hospital_id) is None:
+                    continue
+                max_rank = max(max_rank, candidate.rank)
+                hospital_entries.append(
+                    RecommendationHospitalRecord(
+                        recommendation_id=recommendation.recommendation_id,
+                        hospital_id=candidate.hospital_id,
+                        rank=candidate.rank,
+                        estimated_cost_min=candidate.estimated_cost_min,
+                        eligible=True,
+                        reason=(
+                            "; ".join(candidate.reasons) if candidate.reasons else None
+                        ),
+                    )
+                )
+            for offset, excluded in enumerate(
+                draft.hospitals.excluded,
+                start=max_rank + 1,
+            ):
+                if self._hospitals.get(excluded.resource_id) is None:
+                    continue
+                hospital_entries.append(
+                    RecommendationHospitalRecord(
+                        recommendation_id=recommendation.recommendation_id,
+                        hospital_id=excluded.resource_id,
+                        rank=offset,
+                        estimated_cost_min=None,
+                        eligible=False,
+                        reason=excluded.reason,
+                    )
+                )
+            self._recommendations.save_hospitals(hospital_entries)
+        ambulance = draft.ambulance
+        if ambulance is not None and ambulance.selected_ambulance_id is not None:
+            case_origin = (
+                case.patient_fields.location_node_id
+                if case.patient_fields is not None
+                else None
+            )
+            for algorithm, route in (
+                (Algorithm.ASTAR, ambulance.selected_route),
+                (Algorithm.DIJKSTRA, ambulance.dijkstra_route),
+            ):
+                if route is None:
+                    continue
+                if route.path_node_ids:
+                    origin_node = route.path_node_ids[0]
+                    destination_node = route.path_node_ids[-1]
+                elif case_origin is not None:
+                    origin_node = case_origin
+                    destination_node = case_origin
+                else:
+                    continue
+                self._routes.save(
+                    case_id=case.case_id,
+                    algorithm=algorithm,
+                    origin_node_id=origin_node,
+                    destination_node_id=destination_node,
+                    result=route,
+                    ambulance_id=ambulance.selected_ambulance_id,
+                )
 
     def _record_failure(
         self,

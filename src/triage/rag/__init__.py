@@ -27,6 +27,11 @@ from triage.rag.faiss_store import (
     FAISSStore,
     IndexMetadata,
 )
+from triage.rag.initializer import (
+    ProtocolIndex,
+    build_protocol_index,
+    persist_protocol_index,
+)
 from triage.rag.retriever import (
     FAISSRetriever,
     Retriever,
@@ -50,12 +55,15 @@ __all__ = [
     "IndexMetadata",
     "ProtocolChunk",
     "ProtocolDocument",
+    "ProtocolIndex",
     "Retriever",
+    "build_protocol_index",
     "build_retrieval_query",
     "chunk_corpus",
     "chunk_document",
     "cosine_similarity",
     "l2_normalize",
     "load_protocol_corpus",
+    "persist_protocol_index",
     "validate_citations",
 ]

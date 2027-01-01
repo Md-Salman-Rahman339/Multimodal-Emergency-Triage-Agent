@@ -86,11 +86,24 @@ $env:API_BASE_URL = "http://127.0.0.1:8000"
 .\.venv\Scripts\python.exe -m streamlit run app/app.py
 ```
 
-The module-level backend app starts with a safe placeholder orchestrator, so
-intake/recompute routes return `503 service_unavailable` until the real
-orchestrator/adapters are injected. The dashboard renders that safe error with
-its correlation ID; it never substitutes mock data. Full manual/automated write
-flows require a configured backend (or the test fakes).
+The module-level backend app now wires the real text runtime (auto-seeded synthetic
+fixtures, regex/hybrid extraction, FAISS protocol retrieval, A*/Dijkstra routing,
+ambulance/hospital services, deterministic safety, guarded audit/review and SQLite
+persistence). Submitting Bangla/Banglish text creates a pending-review case with
+stored citations, hospital rankings and routes. Audio/ASR wiring is deliberately
+deferred: audio cases record `asr_failed` with explicit unknown fields and never
+claim a transcript. Missing/invalid backend dependencies still render the safe API
+error with correlation ID; no mock data fallback exists.
+
+To populate the evaluation dashboard with real synthetic measurements:
+
+```powershell
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe scripts\run_evaluation.py --system --run-id dev-system
+```
+
+This writes `experiments/dev-system/metrics.json`, which `GET /api/evaluation/summary`
+serves to the Evaluation Dashboard.
 
 ## 4. API Integration Mapping
 
@@ -158,10 +171,11 @@ $env:PYTHONPATH = "src"
   measured evaluation artifact loading.
 - `AppTest` tests require optional `ui` extras (`streamlit`, `plotly`, `pandas`);
   they are skipped automatically if those packages are unavailable.
-- Full verification at implementation time: **549 passed** (395 baseline + 154
-  new frontend/integration tests), `ruff check .` passed, `mypy` passed.
-  Full-repository `ruff format --check .` has one pre-existing unrelated baseline
-  failure in `docs/member_2_task_left.md`; all frontend/test files are formatted.
+- Full verification at implementation time: **603 passed** offline (backend,
+  frontend, real-runtime and evaluation-runner tests), `ruff check .` passed,
+  `mypy` passed (69 source files). Full-repository `ruff format --check .` has one
+  pre-existing unrelated baseline failure in `docs/member_2_task_left.md`; all
+  frontend/test/source files are formatted.
 
 ## 7. Known Limitations
 
@@ -175,10 +189,15 @@ $env:PYTHONPATH = "src"
   a clearly labelled synthetic node-sequence schematic and location node IDs are
   free-text inputs.
 - Evaluation artifact schema is open; known key prefixes map to the documented
-  metric groups and unmatched keys appear as "Other measured metrics". Standard
-  operation shows "Not yet measured" until a real evaluation run exists.
-- Default backend app returns 503 for pipeline routes until real orchestrator
-  adapters are injected.
+  metric groups and unmatched keys appear as "Other measured metrics". Run
+  `scripts/run_evaluation.py --system` to produce measured synthetic metrics;
+  WER/tool-call groups remain "Not yet measured" while audio is deferred.
+- Audio/ASR runtime wiring is deferred; default audio submissions remain pending
+  review with explicit `asr_failed` and unknown fields.
+- Default runtime uses the deterministic offline `hash` embedder; configure
+  `EMBEDDING_BACKEND=e5` and install `sentence-transformers` for multilingual-e5.
+  Hybrid LLM extraction activates only with valid `LLM_*` provider/model/key
+  settings; otherwise regex extraction is used.
 - Backend request authentication (`API_KEY`) is not enforced; local academic
   simulation scope only.
 - Streamlit versions newer than the declared minimum may emit a non-failing

@@ -82,9 +82,14 @@ from triage.evaluation.retrieval_metrics import (
     reciprocal_rank,
     source_attribution_correctness,
 )
+from triage.evaluation.system_runner import (
+    DEFAULT_EXPERIMENTS_DIR,
+    run_system_evaluation,
+)
 
 __all__ = [
     "DEFAULT_DEV_TASKS_PATH",
+    "DEFAULT_EXPERIMENTS_DIR",
     "MISSING_FIELD_KEYS",
     "ActualToolCall",
     "AuditCompletenessReport",
@@ -149,6 +154,7 @@ __all__ = [
     "reciprocal_rank",
     "render_experiment_markdown",
     "run_rag_vs_llm_experiment",
+    "run_system_evaluation",
     "safe_divide",
     "source_attribution_correctness",
     "symptom_metrics",
