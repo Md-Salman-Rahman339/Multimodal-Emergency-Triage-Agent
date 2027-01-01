@@ -98,12 +98,19 @@ def test_frontend_never_fabricates_evaluation_numbers_or_reads_demo_data() -> No
 
 
 def test_frontend_ui_does_not_render_removed_safety_banner_text() -> None:
-    removed_text = (
+    removed_phrases = (
         "Academic simulation only. Synthetic data. Not for real emergencies. "
-        "Human review required."
+        "Human review required.",
+        "Academic simulation only",
+        "Academic simulation dashboard",
+        "Synthetic data only",
+        "Not for real emergencies",
+        "Human review required",
     )
     for path in _all_app_source_files():
-        assert removed_text not in path.read_text(encoding="utf-8")
+        source = path.read_text(encoding="utf-8")
+        for phrase in removed_phrases:
+            assert phrase not in source, f"{path} contains removed UI text {phrase!r}"
 
 
 def test_app_shell_renders_default_page_without_safety_banner() -> None:

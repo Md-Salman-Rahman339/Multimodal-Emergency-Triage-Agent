@@ -40,7 +40,6 @@ def _query_case_id() -> str | None:
 
 def _render_sidebar(api_base_url: str) -> None:
     st.sidebar.title("Emergency Triage")
-    st.sidebar.caption("Academic simulation dashboard (Member 4 frontend)")
     operator_id = st.sidebar.text_input(
         "Operator ID",
         value=get_operator_id(st.session_state),
@@ -49,9 +48,6 @@ def _render_sidebar(api_base_url: str) -> None:
     set_operator_id(st.session_state, operator_id)
     st.sidebar.divider()
     st.sidebar.caption(f"Backend API: {api_base_url}")
-    st.sidebar.caption(
-        "Synthetic data only. No real dispatch, diagnosis, or patient data."
-    )
 
 
 def main() -> None:

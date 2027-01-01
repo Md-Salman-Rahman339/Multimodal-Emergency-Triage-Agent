@@ -54,8 +54,7 @@ def audio_upload_hint(max_upload_mb: int) -> str:
     allowed = ", ".join(ext.upper() for ext in ALLOWED_AUDIO_EXTENSIONS)
     return (
         f"Accepted formats: {allowed}. Maximum upload size: {max_upload_mb} MB. "
-        "Audio is processed by the configured backend ASR pipeline; this project "
-        "is an academic simulation only."
+        "Audio is processed by the configured backend ASR pipeline."
     )
 
 
