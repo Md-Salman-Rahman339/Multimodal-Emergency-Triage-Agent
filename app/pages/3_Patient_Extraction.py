@@ -45,7 +45,6 @@ from app.utils.fields import (  # noqa: E402
     symptom_options,
 )
 from app.utils.formatting import (  # noqa: E402
-    display_unknown,
     format_breathing,
     format_case_status,
     format_consciousness,
@@ -85,6 +84,9 @@ def main() -> None:
         "Review structured fields extracted by the backend. Unknown values stay "
         "unknown unless a human operator explicitly corrects them.",
     )
+    saved_flash = st.session_state.pop("_patient_fields_saved_flash", None)
+    if isinstance(saved_flash, str) and saved_flash.strip():
+        st.success(saved_flash)
     case_id = selected_case_id()
     if not case_id:
         render_empty_state(
@@ -166,18 +168,17 @@ def main() -> None:
             default=current_symptoms,
             help="Choose reported symptoms from the supported vocabulary.",
         )
-        age_unknown = st.checkbox(
-            "Age unknown (preserve unknown; do not guess)",
-            value=bool(initial["age_unknown"]),
-            help="When checked, age is submitted as null/unknown.",
-        )
         age_years = st.number_input(
             "Age (years)",
             min_value=0,
             max_value=120,
             step=1,
-            value=int(initial["age_years"]) if initial["age_years"] is not None else 0,
-            help="Required only when Age unknown is unchecked. Ignored otherwise.",
+            value=initial["age_years"],
+            placeholder="Unknown (leave blank to preserve unknown)",
+            help=(
+                "Nullable number. Leave blank to preserve Unknown; enter an age "
+                "0-120 only when explicitly confirmed by the operator."
+            ),
         )
         consciousness = st.selectbox(
             "Consciousness",
@@ -203,7 +204,7 @@ def main() -> None:
             "location_text": location_text,
             "location_node_id": location_node_id,
             "reported_symptoms": list(reported_symptoms),
-            "age_years": None if age_unknown else int(age_years),
+            "age_years": None if age_years is None else int(age_years),
             "consciousness": consciousness,
             "breathing": breathing,
         }
@@ -234,25 +235,12 @@ def main() -> None:
                     render_api_error(error)
                 else:
                     apply_case_result(result)
-                    st.success(
+                    st.session_state["_patient_fields_saved_flash"] = (
                         "Field corrections saved; the backend recomputed the "
-                        "recommendation and recorded an audit event."
+                        "recommendation and recorded an audit event. Saved fields: "
+                        f"{', '.join(sorted(updates))}."
                     )
-                    render_key_value(
-                        "Updated case status",
-                        format_case_status(result.get("status")),
-                    )
-                    render_missing_fields(result.get("missing_fields"))
-                    render_flags(result.get("flags"))
-                    st.caption(f"Saved fields: {', '.join(sorted(updates))}.")
-                    st.caption(
-                        "Location value: "
-                        + display_unknown(
-                            result.get("patient_fields", {}).get("location_text")
-                            if isinstance(result.get("patient_fields"), dict)
-                            else None
-                        )
-                    )
+                    st.rerun()
 
 
 main()

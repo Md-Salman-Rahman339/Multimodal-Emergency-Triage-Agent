@@ -110,7 +110,6 @@ def field_form_values(case_detail: Mapping[str, Any] | None) -> dict[str, Any]:
             location_node_id if isinstance(location_node_id, str) else ""
         ),
         "reported_symptoms": symptom_list,
-        "age_unknown": age_value is None,
         "age_years": age_value,
         "consciousness": (
             consciousness if consciousness in CONSCIOUSNESS_VALUES else "unknown"

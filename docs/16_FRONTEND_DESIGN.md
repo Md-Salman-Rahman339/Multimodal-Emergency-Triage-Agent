@@ -160,7 +160,8 @@ oversized files show UI validation errors before submission, and backend
   confidence caption, backend missing-field list, flags.
 - Form: location text, location node ID (free text because no node-list endpoint
   exists; backend validates), symptom multiselect (shared vocabulary plus any
-  existing values), explicit "Age unknown" checkbox with nullable age, enum
+  existing values), nullable age number input where a blank value preserves
+  `unknown` (entered value is saved directly), enum
   selectors for consciousness and breathing including `unknown`, operator ID.
 - Sends only changed fields through `PUT .../fields`; no-op saves are not sent;
   control characters/oversized/invalid values are rejected locally and by the

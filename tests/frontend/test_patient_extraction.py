@@ -55,7 +55,6 @@ def test_patient_field_form_values_and_symptom_options() -> None:
     values = field_form_values(detail)
     assert values["location_text"] == "Mirpur 10"
     assert values["reported_symptoms"] == ["chest_pain", "custom_symptom"]
-    assert values["age_unknown"] is True
     assert values["age_years"] is None
     assert values["consciousness"] == "unknown"
     assert values["breathing"] == "unknown"
@@ -166,6 +165,44 @@ def test_patient_extraction_page_saves_operator_correction() -> None:
     assert merged_fields["extraction_method"] == "operator"
     assert merged_fields["missing_fields"] == []
     assert any("Field corrections saved" in item.value for item in app.success)
+
+
+def test_patient_extraction_page_accepts_age_for_unknown_age_case() -> None:
+    fake = FakeTriageAPI()
+    first = fake.post_text("Synthetic emergency text")
+    case_id = str(first["case_id"])
+    fields = fake.cases[case_id]["case"]["patient_fields"]
+    fields.update(
+        {
+            "age_years": None,
+            "breathing": "normal",
+            "consciousness": "conscious",
+        }
+    )
+    fields["missing_fields"] = ["age_years"]
+    fake.cases[case_id]["missing_fields"] = ["age_years"]
+    app = AppTest.from_file(str(PAGE_PATH), default_timeout=20)
+    app.session_state["api_client"] = fake
+    app.session_state["current_case_id"] = case_id
+    app.run()
+    assert not app.exception
+    assert any("Age" in item.value for item in app.warning)
+    age_input = next(
+        field for field in app.number_input if field.label == "Age (years)"
+    )
+    assert age_input.value is None
+    age_input.set_value(52)
+    submit = next(
+        button for button in app.button if button.label == "Save field corrections"
+    )
+    submit.click()
+    app.run()
+    assert not app.exception
+    merged_fields = fake.cases[case_id]["case"]["patient_fields"]
+    assert merged_fields["age_years"] == 52
+    assert merged_fields["missing_fields"] == []
+    assert any("Field corrections saved" in item.value for item in app.success)
+    assert not any("Missing fields: Age" in item.value for item in app.warning)
 
 
 def test_patient_extraction_page_rejects_invalid_form_without_api_call() -> None:
