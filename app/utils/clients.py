@@ -8,11 +8,13 @@ leaking raw response bodies, stack traces, or secrets.
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
 from app.config import FrontendConfig, load_frontend_config, normalize_api_base_url
+from app.utils.constants import AUDIO_CONTENT_TYPE_BY_EXTENSION
 
 NETWORK_ERROR_CODE = "network_error"
 TIMEOUT_ERROR_CODE = "timeout"
@@ -323,6 +325,41 @@ class HttpxTriageAPI:
         if not response.is_success:
             raise parse_error_response(response)
         return parse_json_object(response)
+
+    def post_text(
+        self,
+        text: str,
+        operator_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Submit emergency text and let the backend validate and process it."""
+        payload: dict[str, Any] = {"text": text}
+        if operator_id is not None:
+            payload["operator_id"] = operator_id
+        return self._request("POST", "api/emergency/text", json_body=payload)
+
+    def post_audio(
+        self,
+        file_bytes: bytes,
+        filename: str,
+        operator_id: str | None = None,
+        language: str = "bn",
+    ) -> dict[str, Any]:
+        """Submit an audio upload as multipart form data."""
+        safe_name = Path(filename or "upload.bin").name or "upload.bin"
+        suffix = Path(safe_name).suffix.lower()
+        content_type = AUDIO_CONTENT_TYPE_BY_EXTENSION.get(
+            suffix, "application/octet-stream"
+        )
+        form_data: dict[str, str] = {"language": language or "bn"}
+        if operator_id is not None:
+            form_data["operator_id"] = operator_id
+        files = {"file": (safe_name, file_bytes, content_type)}
+        return self._request(
+            "POST",
+            "api/emergency/audio",
+            data=form_data,
+            files=files,
+        )
 
 
 __all__ = [
