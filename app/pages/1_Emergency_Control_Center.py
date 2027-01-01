@@ -11,7 +11,6 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import streamlit as st  # noqa: E402
-
 from app.components.banner import (  # noqa: E402
     loading_state,
     render_api_error,
