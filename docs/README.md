@@ -43,7 +43,9 @@ proposal, and what is out of scope.
 - [Git Workflow](GIT_WORKFLOW.md) - branches, commits, PRs, merge order.
 - [Learning Resources](LEARNING_RESOURCES.md) - official links and study order.
 - [Glossary](GLOSSARY.md) - terminology used across modules.
-- [Project Status](project-status.md) - what actually exists in code.
+- [Project Status](project-status.md) - verified 2027-01-01 repository status.
+- [Full-Project Remaining Tasks and Step-by-Step Guide](../PROJECT_TASK_README.md) -
+  what remains for full completion and how to implement it.
 - [Team Guide](TEAM_GUIDE.md) - earlier role labels and milestones.
 - [Member 1 Initial Assessment](TEAM_MEMBER_1_INITIAL_ASSESSMENT.md)
 - [Member 1 Phase Mapping and Subtask Roadmap](TEAM_MEMBER_1_PHASE_MAPPING.md)
@@ -56,17 +58,22 @@ proposal, and what is out of scope.
 
 The repository currently contains two things that must not be confused:
 
-1. **Visual MVP (Stage 1) in `visual-mvp/`** - a working, self-contained Streamlit
-   prototype with deterministic keyword extraction, simulated routing and
-   recommendation, and illustrative (not measured) evaluation values. It is
-   deployable on Streamlit Community Cloud and does not use the backend scaffold.
-2. **Full-system scaffold in `src/triage/`, `app/`, `scripts/`, `tests/`** - package
-   boundaries, dependency metadata, CI configuration, and placeholder files. No
-   ASR, RAG, A*/Dijkstra, agent, FastAPI route, SQLite repository, or evaluation
-   harness is implemented there yet.
+1. **Visual MVP (Stage 1) in `visual-mvp/`** - a separate self-contained Streamlit
+   prototype with illustrative (not measured) evaluation values; it is not wired to
+   the backend. Keep it labelled as the Stage 1 demo.
+2. **Full system in `src/triage/`, `app/`, `scripts/`, `tests/`** - implemented and
+   integrated: FastAPI backend with real default runtime, SQLite persistence/audit,
+   Bangla NLP/regex/hybrid LLM path, RAG/FAISS, bounded agent/safety/human review,
+   A*/Dijkstra routing, ambulance/hospital services, six-page Streamlit frontend and
+   offline evaluation runner. Current verified baseline: 604 tests passed offline;
+   audio/ASR runtime wiring, real-model evaluations, protocol/label approvals and
+   remaining hardening items are tracked in
+   [`PROJECT_TASK_README.md`](../PROJECT_TASK_README.md) and
+   [`project-status.md`](project-status.md).
 
-The 24 documents describe the target full system. They use the repository's
-`src/triage/` layout as the canonical layout and map the alternative module names
-from the project brief (for example `backend/`, `algorithms/`, `ai/`, `frontend/`)
-onto it. See [System Architecture](03_SYSTEM_ARCHITECTURE.md#path-mapping) for the
-mapping table.
+The 24 numbered documents describe the target full system and use the
+`src/triage/` layout as canonical, mapping the project brief's alternative module
+names (for example `backend/`, `algorithms/`, `ai/`, `frontend/`) onto it. See
+[System Architecture](03_SYSTEM_ARCHITECTURE.md#path-mapping) for the mapping table;
+some companion documents still contain pre-integration status text and should be
+reconciled as tracked in the remaining-task guide.
