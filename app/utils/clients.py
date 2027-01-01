@@ -401,6 +401,60 @@ class HttpxTriageAPI:
             json_body=payload,
         )
 
+    def list_ambulances(self, status: str | None = None) -> dict[str, Any]:
+        """List simulated ambulances, optionally filtered by validated status."""
+        params: dict[str, Any] | None = None
+        if status is not None:
+            params = {"status": status}
+        return self._request("GET", "api/ambulances", params=params)
+
+    def list_hospitals(self) -> dict[str, Any]:
+        """List simulated hospitals with nested facility availability."""
+        return self._request("GET", "api/hospitals")
+
+    def post_recommendation(self, case_id: str) -> dict[str, Any]:
+        """Request recomputation of the recommendation for an existing case."""
+        return self._request(
+            "POST",
+            "api/recommendations",
+            json_body={"case_id": case_id},
+        )
+
+    def _review_action(
+        self,
+        case_id: str,
+        action: str,
+        reviewer: str,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"reviewer": reviewer}
+        if notes is not None:
+            payload["notes"] = notes
+        encoded = quote(case_id, safe="")
+        return self._request(
+            "POST",
+            f"api/reviews/{encoded}/{action}",
+            json_body=payload,
+        )
+
+    def approve(
+        self,
+        case_id: str,
+        reviewer: str,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """Record an explicit human approval via the review endpoint."""
+        return self._review_action(case_id, "approve", reviewer, notes)
+
+    def reject(
+        self,
+        case_id: str,
+        reviewer: str,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """Record an explicit human rejection via the review endpoint."""
+        return self._review_action(case_id, "reject", reviewer, notes)
+
 
 __all__ = [
     "APIError",
