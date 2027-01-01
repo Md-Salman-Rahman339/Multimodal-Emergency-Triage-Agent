@@ -14,8 +14,12 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 ROOT_DIR = APP_DIR.parent
 for _path in (APP_DIR, ROOT_DIR):
-    if str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
+    while str(_path) in sys.path:
+        sys.path.remove(str(_path))
+    sys.path.insert(0, str(_path))
+_existing_app_module = sys.modules.get("app")
+if _existing_app_module is not None and not hasattr(_existing_app_module, "__path__"):
+    del sys.modules["app"]
 
 import streamlit as st  # noqa: E402
 

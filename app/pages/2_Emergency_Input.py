@@ -7,8 +7,12 @@ from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+while str(ROOT_DIR) in sys.path:
+    sys.path.remove(str(ROOT_DIR))
+sys.path.insert(0, str(ROOT_DIR))
+_existing_app_module = sys.modules.get("app")
+if _existing_app_module is not None and not hasattr(_existing_app_module, "__path__"):
+    del sys.modules["app"]
 
 import streamlit as st  # noqa: E402
 from app.components.banner import (  # noqa: E402

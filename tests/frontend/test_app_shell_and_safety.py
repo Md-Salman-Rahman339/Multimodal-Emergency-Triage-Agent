@@ -63,6 +63,14 @@ def test_all_six_streamlit_pages_exist_and_have_unique_names() -> None:
         assert "main()" in source
 
 
+def test_frontend_entry_points_prioritize_repo_root_for_app_package_imports() -> None:
+    for entry in (APP_ENTRY, *PAGE_FILES):
+        source = entry.read_text(encoding="utf-8")
+        assert "sys.path.remove" in source
+        assert "sys.path.insert(0, " in source
+        assert 'del sys.modules["app"]' in source
+
+
 def test_frontend_code_has_no_forbidden_execution_or_backend_imports() -> None:
     for path in _all_app_source_files():
         source = path.read_text(encoding="utf-8")
