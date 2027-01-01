@@ -119,14 +119,18 @@ def update_recent_case_status(
     if cleaned_id is None:
         return
     cleaned_status = _clean_text(status)
-    entries = get_recent_cases(state)
+    raw_entries = state.get(RECENT_CASES_KEY)
+    if not isinstance(raw_entries, list):
+        return
     changed = False
-    for entry in entries:
-        if entry["case_id"] == cleaned_id:
-            entry["status"] = cleaned_status
+    for raw in raw_entries:
+        if not isinstance(raw, dict):
+            continue
+        if _clean_text(raw.get("case_id")) == cleaned_id:
+            raw["status"] = cleaned_status
             changed = True
     if changed:
-        state[RECENT_CASES_KEY] = entries
+        state[RECENT_CASES_KEY] = get_recent_cases(state)
 
 
 def get_recent_cases(state: MutableMapping[str, Any]) -> list[dict[str, Any]]:
