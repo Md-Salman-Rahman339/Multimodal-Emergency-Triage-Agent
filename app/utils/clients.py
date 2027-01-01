@@ -7,6 +7,7 @@ leaking raw response bodies, stack traces, or secrets.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -455,6 +456,35 @@ class HttpxTriageAPI:
         """Record an explicit human rejection via the review endpoint."""
         return self._review_action(case_id, "reject", reviewer, notes)
 
+    def audit_logs(
+        self,
+        case_id: str | None = None,
+        event_type: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Query ordered audit events with optional case/type filters."""
+        params: dict[str, Any] = {"limit": limit}
+        if case_id is not None:
+            params["case_id"] = case_id
+        if event_type is not None:
+            params["event_type"] = event_type
+        return self._request("GET", "api/audit-logs", params=params)
+
+    def evaluation_summary(self) -> dict[str, Any]:
+        """Fetch measured evaluation artifacts or the not-measured state."""
+        return self._request("GET", "api/evaluation/summary")
+
+    def health(self) -> dict[str, Any]:
+        """Fetch non-sensitive backend health information."""
+        return self._request("GET", "api/health")
+
+
+def build_client_from_env(
+    env: Mapping[str, str] | None = None,
+) -> HttpxTriageAPI:
+    """Create a client using validated environment configuration."""
+    return HttpxTriageAPI(config=load_frontend_config(env))
+
 
 __all__ = [
     "APIError",
@@ -463,6 +493,7 @@ __all__ = [
     "NETWORK_ERROR_CODE",
     "TIMEOUT_ERROR_CODE",
     "TriageAPI",
+    "build_client_from_env",
     "parse_error_response",
     "parse_json_object",
 ]
