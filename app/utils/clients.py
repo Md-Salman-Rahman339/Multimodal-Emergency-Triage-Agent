@@ -308,6 +308,7 @@ class HttpxTriageAPI:
                 data=data,
                 files=files,
                 params=params,
+                headers={"Accept": "application/json"},
             )
         except httpx.TimeoutException as exc:
             raise APIError(
