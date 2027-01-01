@@ -11,14 +11,22 @@ otherwise falls back to the deterministic regex extractor.
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+
+from fastapi import FastAPI
 
 from triage.agent import TriageOrchestrator
 from triage.agent.schemas import ExtractorProtocol
 from triage.config.settings import Settings
 from triage.core.exceptions import ServiceUnavailableError, TriageValidationError
-from triage.core.models import AmbulanceInfo, HospitalInfo
+from triage.core.models import (
+    AmbulanceInfo,
+    CaseRecord,
+    HospitalInfo,
+    OrchestrationResult,
+)
 from triage.llm.client import LLMError
 from triage.llm.provider_factory import create_llm_client
 from triage.nlp import HybridExtractor, RegexExtractor, load_location_aliases
@@ -38,6 +46,8 @@ from triage.storage import (
     SQLiteCaseRepository,
     SQLiteHospitalRepository,
     SQLiteRecommendationRepository,
+    SQLiteReviewRepository,
+    SQLiteRouteRepository,
     ensure_seeded_database,
 )
 from triage.storage.seed import SeedDataError
@@ -178,4 +188,64 @@ def build_runtime(settings: Settings) -> BackendRuntime:
     )
 
 
-__all__ = ["BackendRuntime", "build_runtime"]
+class LazyBackendRuntime:
+    """Thread-safe lazy proxy initializing the real runtime at app startup."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._lock = threading.RLock()
+        self._runtime: BackendRuntime | None = None
+
+    @property
+    def index_loaded(self) -> bool:
+        """Whether the runtime has been initialized and its index is loaded."""
+        runtime = self._runtime
+        return bool(runtime is not None and runtime.index_loaded)
+
+    @property
+    def runtime(self) -> BackendRuntime | None:
+        """Return the initialized runtime, if any (diagnostics/tests)."""
+        return self._runtime
+
+    def initialize(self) -> BackendRuntime:
+        """Build the runtime once; subsequent calls return the same instance."""
+        with self._lock:
+            if self._runtime is None:
+                self._runtime = build_runtime(self._settings)
+            return self._runtime
+
+    def process(self, case: CaseRecord) -> OrchestrationResult:
+        """Delegate processing to the initialized real orchestrator."""
+        return self.initialize().orchestrator.process(case)
+
+    def recompute(self, case_id: str) -> OrchestrationResult:
+        """Delegate recomputation to the initialized real orchestrator."""
+        return self.initialize().orchestrator.recompute(case_id)
+
+
+def build_default_application(settings: Settings | None = None) -> FastAPI:
+    """Build the FastAPI application wired to the real backend runtime."""
+    from triage.api.main import create_app as _create_app
+
+    resolved = settings or Settings()
+    lazy_runtime = LazyBackendRuntime(resolved)
+    return _create_app(
+        settings=resolved,
+        orchestrator=lazy_runtime,
+        cases=SQLiteCaseRepository(resolved.db_path),
+        audit=SQLiteAuditRepository(resolved.db_path),
+        ambulances=SQLiteAmbulanceRepository(resolved.db_path),
+        hospitals=SQLiteHospitalRepository(resolved.db_path),
+        recommendations=SQLiteRecommendationRepository(resolved.db_path),
+        reviews=SQLiteReviewRepository(resolved.db_path),
+        routes=SQLiteRouteRepository(resolved.db_path),
+        startup_tasks=(lazy_runtime.initialize,),
+    )
+
+
+__all__ = [
+    "BackendRuntime",
+    "LazyBackendRuntime",
+    "build_default_application",
+    "build_runtime",
+]
