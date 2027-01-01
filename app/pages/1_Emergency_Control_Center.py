@@ -59,8 +59,7 @@ def main() -> None:
     initialize_page_context()
     render_page_header(
         "Emergency Control Center",
-        "Session overview built only from FastAPI responses and session case "
-        "history. Synthetic resources only; no real dispatch data.",
+        "Session overview built only from FastAPI responses and session case history.",
     )
     api = get_api_client()
     try:
@@ -179,7 +178,6 @@ def main() -> None:
                 "Requires human review",
                 case_detail.get("requires_human_review"),
             )
-            render_key_value("Disclaimer", case_detail.get("disclaimer"))
         render_missing_fields(case_detail.get("missing_fields"))
         render_flags(case_detail.get("flags"))
         render_audit_table(

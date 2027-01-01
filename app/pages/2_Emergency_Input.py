@@ -78,7 +78,6 @@ def _render_submission_result(result: dict[str, Any]) -> None:
         f"{format_case_status(result.get('status'))}. Continue to Patient "
         "Information Extraction to review fields."
     )
-    render_key_value("Disclaimer", result.get("disclaimer"))
 
 
 def _render_transcript_section(api: TriageAPI, operator_id: str) -> None:
@@ -188,11 +187,6 @@ def main() -> None:
     except FrontendConfigError as exc:
         st.error(f"Frontend configuration error: {exc}")
         return
-    st.caption(
-        "Academic simulation only. Synthetic data; do not enter real patient "
-        "information. Every draft requires human review."
-    )
-
     st.subheader("Bangla/Banglish text intake")
     st.caption(f"Example synthetic input: {EXAMPLE_EMERGENCY_TEXT}")
     emergency_text = st.text_area(
@@ -270,9 +264,9 @@ def main() -> None:
 
     st.divider()
     st.caption(
-        "Research disclaimer: transcription quality depends on the synthetic "
-        "audio, accent, and noise conditions. Always verify the transcript and "
-        "extracted fields as a human operator."
+        "Research note: transcription quality depends on audio, accent, and "
+        "noise conditions. Always verify the transcript and extracted fields as "
+        "a human operator."
     )
 
 
