@@ -1,0 +1,17 @@
+{
+  "audio_files_gitignored": true,
+  "channels": 1,
+  "conditions": [
+    "clean",
+    "noisy"
+  ],
+  "count": 36,
+  "engine": "deterministic_formant",
+  "engine_version": "1.0",
+  "format": "wav/pcm_s16le",
+  "limitations": "No offline Bangla TTS engine is assumed. Clips are deterministic speech-like formant waveforms for pipeline/format testing, not intelligible speech; WER on them does not measure real ASR accuracy.",
+  "sample_rate": 16000,
+  "scenario_split": "dev",
+  "seed": 20261228,
+  "selection": "round-robin by language, first records per language"
+}

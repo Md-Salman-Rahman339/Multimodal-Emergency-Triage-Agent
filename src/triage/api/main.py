@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 import sqlite3
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -29,12 +30,14 @@ from triage.config.settings import Settings
 from triage.core.exceptions import ServiceUnavailableError
 from triage.core.models import CaseRecord, OrchestrationResult
 from triage.core.protocols import Orchestrator
+from triage.safety.review import GuardedAuditRepository, GuardedReviewRepository
 from triage.storage.audit import SQLiteAuditRepository
 from triage.storage.db import connect, init_db
 from triage.storage.repository import (
     SQLiteAmbulanceRepository,
     SQLiteCaseRepository,
     SQLiteHospitalRepository,
+    SQLiteProtocolRepository,
     SQLiteRecommendationRepository,
     SQLiteReviewRepository,
     SQLiteRouteRepository,
@@ -70,6 +73,7 @@ def create_app(
     experiments_dir: Path | None = None,
     audio_temp_dir: Path | None = None,
     index_loaded: bool = False,
+    startup_tasks: Sequence[Callable[[], object]] = (),
 ) -> FastAPI:
     """Create the FastAPI application with explicit dependency injection."""
     logging.getLogger("triage").setLevel(settings.log_level)
@@ -79,7 +83,18 @@ def create_app(
         settings.db_path
     )
     review_repo = reviews or SQLiteReviewRepository(settings.db_path)
+    guarded_audit = (
+        audit
+        if isinstance(audit, GuardedAuditRepository)
+        else GuardedAuditRepository(audit)
+    )
+    guarded_reviews = (
+        review_repo
+        if isinstance(review_repo, GuardedReviewRepository)
+        else GuardedReviewRepository(review_repo, cases)
+    )
     route_repo = routes or SQLiteRouteRepository(settings.db_path)
+    protocol_repo = SQLiteProtocolRepository(settings.db_path)
     summary_provider = evaluation_provider or FileEvaluationSummaryProvider(
         experiments_dir or Path("experiments")
     )
@@ -88,6 +103,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         init_db(settings.db_path)
+        for startup_task in startup_tasks:
+            startup_task()
         yield
 
     app = FastAPI(
@@ -103,11 +120,11 @@ def create_app(
     app.state.settings = settings
     app.state.orchestrator = orchestrator
     app.state.cases = cases
-    app.state.audit = audit
+    app.state.audit = guarded_audit
     app.state.ambulances = ambulance_repo
     app.state.hospitals = hospital_repo
     app.state.recommendations = recommendation_repo
-    app.state.reviews = review_repo
+    app.state.reviews = guarded_reviews
     app.state.routes = route_repo
     app.state.evaluation_provider = summary_provider
     app.state.audio_temp_dir = audio_dir
@@ -116,10 +133,12 @@ def create_app(
         settings=settings,
         orchestrator=orchestrator,
         cases=cases,
-        audit=audit,
+        audit=cast(SQLiteAuditRepository, guarded_audit),
         recommendations=recommendation_repo,
         routes=route_repo,
-        reviews=review_repo,
+        reviews=cast(SQLiteReviewRepository, guarded_reviews),
+        protocols=protocol_repo,
+        hospitals=hospital_repo,
         audio_temp_dir=audio_dir,
     )
 
@@ -161,23 +180,20 @@ def create_app(
         finally:
             if connection is not None:
                 connection.close()
+        loaded_value = getattr(orchestrator, "index_loaded", index_loaded)
         return HealthResponse(
             status="ok" if db_status == "ok" else "error",
             db=db_status,
-            index_loaded=index_loaded,
+            index_loaded=bool(loaded_value),
         )
 
     return app
 
 
 def _default_app() -> FastAPI:
-    settings = Settings()
-    return create_app(
-        settings=settings,
-        orchestrator=_UnavailableOrchestrator(),
-        cases=SQLiteCaseRepository(settings.db_path),
-        audit=SQLiteAuditRepository(settings.db_path),
-    )
+    from triage.bootstrap import build_default_application
+
+    return build_default_application(Settings())
 
 
 app = _default_app()

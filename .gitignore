@@ -10,6 +10,9 @@ __pycache__/
 *.db-*
 data/audio/*
 !data/audio/.gitkeep
+!data/audio/manifest.jsonl
+!data/audio/generation_config.json
+!data/audio/README.md
 data/index/*
 !data/index/.gitkeep
 *.faiss
