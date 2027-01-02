@@ -59,6 +59,7 @@ _FAILURE_OR_CONFLICT_FLAGS: frozenset[str] = frozenset(
         "ineligible_hospital_selected",
         "missing_exclusion_reason",
         "ineligible_substitution",
+        "unverified_resource",
         "nondeterministic_required_facilities",
         "review_gate_bypass_attempt",
         "routing_without_location",

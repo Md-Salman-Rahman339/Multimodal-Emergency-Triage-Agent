@@ -938,3 +938,277 @@ def test_audit_failure_exception_types_propagate_triage_error_and_wrap_others(
     reg.register(make_extract_fields_tool(_FakeExtractor()))
     with pytest.raises(NotFoundError, match="Case not found for audit"):
         reg.run(ToolName.EXTRACT_FIELDS, {"text": "   "}, case_id=case.case_id)
+
+
+@pytest.mark.parametrize(
+    "invalid_status",
+    [
+        CaseStatus.PROCESSING,
+        CaseStatus.PENDING_REVIEW,
+        CaseStatus.APPROVED,
+        CaseStatus.REJECTED,
+        CaseStatus.FAILED,
+    ],
+)
+def test_process_rejects_invalid_case_status_before_any_save_or_audit(
+    tmp_path: Path,
+    invalid_status: CaseStatus,
+) -> None:
+    """DEF-M3-007: process() rejects non-RECEIVED status (in-memory or DB) cleanly."""
+    cases, audit, recs, reviews = _make_sqlite_repos(tmp_path)
+    amb_cat, hosp_cat = _catalogs()
+    fields = PatientFields(
+        location_text="Mirpur 10",
+        location_node_id="mirpur_10",
+        reported_symptoms=["chest_pain"],
+        age_years=55,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    orch = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_real_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        case_repo=cases,
+        audit_repo=audit,
+        recommendation_repo=recs,
+        valid_graph_node_ids={"mirpur_10", "mohakhali"},
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
+    )
+
+    now = _utc_now()
+    case = CaseRecord(
+        case_id=f"case-badproc-{invalid_status.value}",
+        input_type=InputType.TEXT,
+        status=CaseStatus.RECEIVED,
+        raw_text="Mirpur 10 chest pain",
+        created_at=now,
+        updated_at=now,
+    )
+    cases.create(case)
+
+    # Transition the DB case legally into the target invalid_status.
+    if invalid_status is CaseStatus.PROCESSING:
+        cases.set_status(case.case_id, CaseStatus.PROCESSING)
+    elif invalid_status is CaseStatus.FAILED:
+        cases.set_status(case.case_id, CaseStatus.FAILED)
+    elif invalid_status is CaseStatus.PENDING_REVIEW:
+        orch.process(case)
+    elif invalid_status is CaseStatus.APPROVED:
+        orch.process(case)
+        reviews.record_decision(case.case_id, ReviewDecision.APPROVED, reviewer="op-01")
+    elif invalid_status is CaseStatus.REJECTED:
+        orch.process(case)
+        reviews.record_decision(case.case_id, ReviewDecision.REJECTED, reviewer="op-01")
+
+    events_before = audit.list_for_case(case.case_id)
+    recs_before = recs.list_for_case(case.case_id)
+    history_before = len(orch.registry.history)
+    stored_before = cases.get(case.case_id)
+    assert stored_before is not None
+    assert stored_before.status is invalid_status
+
+    # 1. Passing CaseRecord with the current invalid_status -> rejected before writes
+    with pytest.raises(ConflictError):
+        orch.process(stored_before)
+
+    assert len(orch.registry.history) == history_before
+    assert audit.list_for_case(case.case_id) == events_before
+    assert recs.list_for_case(case.case_id) == recs_before
+    stored_after_1 = cases.get(case.case_id)
+    assert stored_after_1 is not None
+    assert stored_after_1.status is invalid_status
+
+    # 2. Passing a STALE CaseRecord(status=RECEIVED) when DB has invalid_status
+    stale_case = stored_before.model_copy(update={"status": CaseStatus.RECEIVED})
+    with pytest.raises(ConflictError):
+        orch.process(stale_case)
+
+    assert len(orch.registry.history) == history_before
+    assert audit.list_for_case(case.case_id) == events_before
+    assert recs.list_for_case(case.case_id) == recs_before
+    stored_after_2 = cases.get(case.case_id)
+    assert stored_after_2 is not None
+    assert stored_after_2.status is invalid_status
+
+
+def test_process_rejects_missing_db_case_and_stateless_non_received(
+    tmp_path: Path,
+) -> None:
+    """DEF-M3-007: missing DB case -> NotFoundError; stateless rejects non-RECEIVED."""
+    cases, audit, recs, _ = _make_sqlite_repos(tmp_path)
+    amb_cat, hosp_cat = _catalogs()
+    orch = TriageOrchestrator(
+        extractor=_FakeExtractor(PatientFields(location_node_id="mirpur_10")),
+        retriever=_real_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        case_repo=cases,
+        audit_repo=audit,
+        recommendation_repo=recs,
+        valid_graph_node_ids={"mirpur_10", "mohakhali"},
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
+    )
+    now = _utc_now()
+    ghost = CaseRecord(
+        case_id="case-does-not-exist",
+        input_type=InputType.TEXT,
+        status=CaseStatus.RECEIVED,
+        raw_text="Mirpur 10 chest pain",
+        created_at=now,
+        updated_at=now,
+    )
+    with pytest.raises(NotFoundError):
+        orch.process(ghost)
+    assert audit.list_for_case(ghost.case_id) == []
+    assert recs.list_for_case(ghost.case_id) == []
+
+    # Stateless orchestrator (case_repo=None) still rejects non-RECEIVED status.
+    stateless = TriageOrchestrator(
+        extractor=_FakeExtractor(PatientFields(location_node_id="mirpur_10")),
+        retriever=_real_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        valid_graph_node_ids={"mirpur_10", "mohakhali"},
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
+    )
+    for bad_status in (
+        CaseStatus.PROCESSING,
+        CaseStatus.PENDING_REVIEW,
+        CaseStatus.APPROVED,
+        CaseStatus.REJECTED,
+        CaseStatus.FAILED,
+    ):
+        with pytest.raises(ConflictError):
+            stateless.process(ghost.model_copy(update={"status": bad_status}))
+
+
+@pytest.mark.parametrize(
+    "invalid_status",
+    [
+        CaseStatus.RECEIVED,
+        CaseStatus.APPROVED,
+        CaseStatus.REJECTED,
+        CaseStatus.FAILED,
+    ],
+)
+def test_recompute_rejects_invalid_case_status_before_any_save_or_audit(
+    tmp_path: Path,
+    invalid_status: CaseStatus,
+) -> None:
+    """DEF-M3-007: recompute() rejects RECEIVED/terminal statuses before any write."""
+    cases, audit, recs, reviews = _make_sqlite_repos(tmp_path)
+    amb_cat, hosp_cat = _catalogs()
+    fields = PatientFields(
+        location_text="Mirpur 10",
+        location_node_id="mirpur_10",
+        reported_symptoms=["chest_pain"],
+        age_years=55,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    orch = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_real_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        case_repo=cases,
+        audit_repo=audit,
+        recommendation_repo=recs,
+        valid_graph_node_ids={"mirpur_10", "mohakhali"},
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
+    )
+
+    now = _utc_now()
+    case = CaseRecord(
+        case_id=f"case-badrecomp-{invalid_status.value}",
+        input_type=InputType.TEXT,
+        status=CaseStatus.RECEIVED,
+        raw_text="Mirpur 10 chest pain",
+        created_at=now,
+        updated_at=now,
+    )
+    cases.create(case)
+
+    if invalid_status is CaseStatus.FAILED:
+        cases.set_status(case.case_id, CaseStatus.FAILED)
+    elif invalid_status is CaseStatus.APPROVED:
+        orch.process(case)
+        reviews.record_decision(case.case_id, ReviewDecision.APPROVED, reviewer="op-01")
+    elif invalid_status is CaseStatus.REJECTED:
+        orch.process(case)
+        reviews.record_decision(case.case_id, ReviewDecision.REJECTED, reviewer="op-01")
+
+    events_before = audit.list_for_case(case.case_id)
+    recs_before = recs.list_for_case(case.case_id)
+    history_before = len(orch.registry.history)
+    stored_before = cases.get(case.case_id)
+    assert stored_before is not None
+    assert stored_before.status is invalid_status
+
+    with pytest.raises(ConflictError):
+        orch.recompute(case.case_id)
+
+    assert len(orch.registry.history) == history_before
+    assert audit.list_for_case(case.case_id) == events_before
+    assert recs.list_for_case(case.case_id) == recs_before
+    stored_after = cases.get(case.case_id)
+    assert stored_after is not None
+    assert stored_after.status is invalid_status
+    assert stored_after.patient_fields == stored_before.patient_fields
+
+
+def test_recompute_allows_processing_and_pending_review(tmp_path: Path) -> None:
+    """DEF-M3-007 positive: recompute() works on PROCESSING and PENDING_REVIEW."""
+    cases, audit, recs, _ = _make_sqlite_repos(tmp_path)
+    amb_cat, hosp_cat = _catalogs()
+    fields = PatientFields(
+        location_text="Mirpur 10",
+        location_node_id="mirpur_10",
+        reported_symptoms=["chest_pain"],
+        age_years=55,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    orch = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_real_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        case_repo=cases,
+        audit_repo=audit,
+        recommendation_repo=recs,
+        valid_graph_node_ids={"mirpur_10", "mohakhali"},
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
+    )
+
+    now = _utc_now()
+    case = CaseRecord(
+        case_id="case-recomp-processing",
+        input_type=InputType.TEXT,
+        status=CaseStatus.RECEIVED,
+        raw_text="Mirpur 10 chest pain",
+        created_at=now,
+        updated_at=now,
+    )
+    cases.create(case)
+    cases.set_status(case.case_id, CaseStatus.PROCESSING)
+
+    # Recompute from PROCESSING transitions cleanly to PENDING_REVIEW
+    res1 = orch.recompute(case.case_id)
+    assert res1.status is CaseStatus.PENDING_REVIEW
+    stored1 = cases.get(case.case_id)
+    assert stored1 is not None and stored1.status is CaseStatus.PENDING_REVIEW
+
+    # Recompute again from PENDING_REVIEW keeps PENDING_REVIEW and saves new rec
+    res2 = orch.recompute(case.case_id)
+    assert res2.status is CaseStatus.PENDING_REVIEW
+    stored2 = cases.get(case.case_id)
+    assert stored2 is not None and stored2.status is CaseStatus.PENDING_REVIEW
+    assert len(recs.list_for_case(case.case_id)) == 2

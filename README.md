@@ -15,6 +15,23 @@ Academic simulation only. Not for real emergencies.
 - The audit record and recommendation are saved in separate transactions.
 - Retrieval scores do not reliably separate out-of-scope questions.
 - The real-model RAG vs LLM experiment has not been run.
+- Protocol drafts and evaluation labels still need human review.## Member 3: Retrieval, Agent and Safety
+
+Academic simulation only. Not for real emergencies.
+
+- **Retrieval:** splits draft protocol documents into chunks, embeds them with `intfloat/multilingual-e5-base` and searches them with FAISS.
+- **Agent:** runs a bounded set of allowlisted tools and builds summaries from fixed templates. LLM-written free text is disabled.
+- **Safety and audit:** safety rules, escalation, audit logging, and helpers for human-only review.
+- **Evaluation:** retrieval metrics and a RAG vs LLM-only experiment harness.
+- **Documentation:** see [`docs/member3-viva-notes.md`](docs/member3-viva-notes.md).
+
+### Known limitations
+
+- SR-06 (conflicting information) is only partial.
+- SR-17 and SR-19 are not yet enforced end to end; the storage and API code needs wiring.
+- The audit record and recommendation are saved in separate transactions.
+- Retrieval scores do not reliably separate out-of-scope questions.
+- The real-model RAG vs LLM experiment has not been run.
 - Protocol drafts and evaluation labels still need human review.
 
 **A university AI Lab project - academic simulation of a Bangla

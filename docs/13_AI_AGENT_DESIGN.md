@@ -89,7 +89,13 @@ Execution conditions in `TriageOrchestrator`:
 The control flow is coded in Python, not delegated to model-selected tool calls, so
 it is testable and cannot skip safety:
 
-1. Create/load case; emit `case_received`.
+1. Validate entry case status before any tool call, persistence write, or audit
+   event: `process()` requires `CaseStatus.RECEIVED` (both in-memory and in
+   `case_repo` when configured, raising `NotFoundError` if missing and
+   `ConflictError` otherwise); `recompute()` permits only `CaseStatus.PROCESSING`
+   or `CaseStatus.PENDING_REVIEW` (rejecting `RECEIVED` and terminal statuses
+   with `ConflictError`). Then emit `case_received` and transition to
+   `CaseStatus.PROCESSING`.
 2. If audio: `transcribe_audio`; emit `asr_completed`; operator may later edit.
 3. `extract_fields(text_or_transcript)`; emit `fields_extracted`.
 4. Normalize location alias to node; if missing node, mark missing and continue with
@@ -189,6 +195,8 @@ short and testable. Example extraction prompt guidelines are in
 | `allow_llm_explanation=True` | LLM is never called; deterministic template used; flag `llm_explanation_disabled` |
 | `llm_client` injected with `allow_llm_explanation=False` | LLM is never called; deterministic template used (no `llm_explanation_disabled` flag) |
 | Audit persistence fails | fail closed (`TriageError` subclasses from the audit store propagate unchanged; other exceptions raise `ServiceUnavailableError`); audit-before-persist ordering prevents persisting an unaudited recommendation or `pending_review` transition (true single-transaction atomicity requires a combined transactional helper in M1's `src/triage/storage/repository.py`) |
+| Invalid entry case status | reject immediately before any save, tool call, or audit write (`ConflictError` for non-`RECEIVED` in `process()` or non-`PROCESSING`/`PENDING_REVIEW` in `recompute()`; `NotFoundError` if case absent in `case_repo`) |
+| Missing ambulance/hospital catalog with selected/ranked resource | fail closed (`SR-11`/`SR-13`/`SR-15`, `blocked=True`, flag `unverified_resource`); withhold unverified resource from summary |
 
 Never fall back to invented values. Never let an exception cause an automatic
 "approved" state.

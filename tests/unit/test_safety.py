@@ -77,6 +77,10 @@ from triage.safety import (
     validate_case_transition,
     validate_review_decision,
 )
+from triage.safety.rules import (
+    CONTRAST_SPLIT_WORDS,
+    DEFINITE_NORMAL_BREATHING_CLAUSES,
+)
 
 
 def _utc_now() -> datetime:
@@ -602,6 +606,851 @@ def test_sr06_structured_contradictions_negation_and_uncertainty() -> None:
         )
 
 
+def test_sr06_bangla_breathing_difficulty_and_negation() -> None:
+    """DEF-M3-002: Bangla/Banglish breathing difficulty & negation polarities."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["fever"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    difficult_fields = normal_fields.model_copy(
+        update={
+            "reported_symptoms": ["breathing_difficulty"],
+            "breathing": Breathing.DIFFICULT,
+        }
+    )
+    absent_fields = normal_fields.model_copy(
+        update={
+            "reported_symptoms": ["breathing_difficulty"],
+            "breathing": Breathing.ABSENT,
+        }
+    )
+    normal_draft = _valid_draft(fields=normal_fields)
+    difficult_draft = _valid_draft(fields=difficult_fields)
+    absent_draft = _valid_draft(fields=absent_fields)
+
+    # Positive abnormal Bangla & Banglish phrases
+    for abnormal_phrase in (
+        "শ্বাস নিতে কষ্ট হচ্ছে।",
+        "শ্বাস নিতে খুব কষ্ট হচ্ছে।",
+        "রোগী শ্বাস নিতে কষ্ট পাচ্ছে।",
+        "শ্বাস নিতে সমস্যা হচ্ছে।",
+        "শ্বাস নিতে পারছে না।",
+        "শ্বাস নিচ্ছে না।",
+        "দম আটকে আসছে।",
+        "দম বন্ধ হয়ে আসছে।",
+        "Rogi shash nite koshto hocche.",
+        "Shash nite kosto hosse.",
+        "Shash nite somossa hocche.",
+    ):
+        # Consistent with DIFFICULT -> no conflict, no unparsed_statement
+        ok_diff = check_sr06_field_conflicts(
+            difficult_draft, source_text=abnormal_phrase
+        )
+        assert ok_diff.passed is True, (abnormal_phrase, ok_diff)
+        assert ok_diff.flag is None, (abnormal_phrase, ok_diff)
+
+        # Contradicts NORMAL -> field_conflict
+        conflict_norm = check_sr06_field_conflicts(
+            normal_draft, source_text=abnormal_phrase
+        )
+        assert conflict_norm.passed is False, (abnormal_phrase, conflict_norm)
+        assert conflict_norm.flag == "field_conflict", (abnormal_phrase, conflict_norm)
+
+    # Negated-abnormal Bangla & Banglish phrases (meaning normal breathing)
+    for negated_abnormal_phrase in (
+        "শ্বাস নিতে কষ্ট হচ্ছে না।",
+        "শ্বাস নিতে কোনো কষ্ট হচ্ছে না।",
+        "রোগীর শ্বাস নিতে কষ্ট পাচ্ছে না।",
+        "শ্বাস নিতে কষ্ট হয় না।",
+        "শ্বাস নিতে কষ্ট নেই।",
+        "শ্বাস নিতে সমস্যা নেই।",
+        "শ্বাস নিতে সমস্যা হচ্ছে না।",
+        "শ্বাসকষ্ট হচ্ছে না।",
+        "শ্বাসকষ্ট হয়নি।",
+        "Shash nite koshto hocche na.",
+        "Shash nite kosto nai.",
+        "Shashkoshto hocche na.",
+        "Shash nite somossa nai.",
+    ):
+        # Consistent with NORMAL -> passes cleanly without unparsed_statement
+        ok_norm = check_sr06_field_conflicts(
+            normal_draft, source_text=negated_abnormal_phrase
+        )
+        assert ok_norm.passed is True, (negated_abnormal_phrase, ok_norm)
+        assert ok_norm.flag is None, (negated_abnormal_phrase, ok_norm)
+
+        # Contradicts DIFFICULT and ABSENT -> field_conflict
+        for abn_draft in (difficult_draft, absent_draft):
+            conflict_abn = check_sr06_field_conflicts(
+                abn_draft, source_text=negated_abnormal_phrase
+            )
+            assert conflict_abn.passed is False, (negated_abnormal_phrase, conflict_abn)
+            assert conflict_abn.flag == "field_conflict", (
+                negated_abnormal_phrase,
+                conflict_abn,
+            )
+
+    # Intra-text contradiction between abnormal and negated-abnormal Bangla clauses
+    intra = check_sr06_field_conflicts(
+        normal_draft,
+        source_text="শ্বাস নিতে কষ্ট হচ্ছে কিন্তু শ্বাস নিতে কষ্ট হচ্ছে না।",
+    )
+    assert intra.passed is False
+    assert intra.flag == "field_conflict"
+
+    # Uncertain or ambiguous phrases must STILL escalate, never silently pass
+    base_clean = evaluate_escalation(normal_fields, sources=[_sample_chunk()])
+    for ambiguous_phrase in (
+        "নিশ্চিত না, রোগী হয়তো শ্বাস নিতে কষ্ট পাচ্ছে।",
+        "শ্বাস নিতে কষ্ট হচ্ছে কি না জানি না।",
+        "শ্বাস নিতে কষ্ট হচ্ছে কিনা বোঝা যাচ্ছে না।",
+        "রোগীর শ্বাস কেমন যেন অদ্ভুত লাগছে।",
+        "Shash kemon jeno lagche.",
+    ):
+        out_amb = check_sr06_field_conflicts(normal_draft, source_text=ambiguous_phrase)
+        assert out_amb.flag in {"uncertain_statement", "unparsed_statement"}, (
+            ambiguous_phrase,
+            out_amb,
+        )
+        assert out_amb.requires_review is True
+        esc = evaluate_escalation(
+            normal_fields, sources=[_sample_chunk()], flags=[out_amb.flag]
+        )
+        assert priority_rank(esc.priority) > priority_rank(base_clean.priority)
+
+
+# Table-driven SR-06 breathing polarity, negation, hedging, question, multi-clause,
+# and spelling-variant coverage (DEF-M3-002). Each entry maps:
+#   (category, source_text, expected_against_normal, expected_against_difficult)
+# where expected is:
+#   "ok"        -> passed=True, flag=None
+#   "conflict"  -> passed=False, flag="field_conflict"
+#   "uncertain" -> passed=True, flag="uncertain_statement"
+#   "unparsed"  -> passed=True, flag="unparsed_statement"
+_SR06_BREATHING_TABLE: list[tuple[str, str, str, str]] = [
+    # --- Difficulty words (Bangla, Banglish, English + spelling variants) ---
+    ("difficulty_bn", "শ্বাস নিতে কষ্ট হচ্ছে।", "conflict", "ok"),
+    ("difficulty_bn", "শ্বাস নিতে খুব কষ্ট হচ্ছে।", "conflict", "ok"),
+    ("difficulty_bn", "রোগী শ্বাস নিতে কষ্ট পাচ্ছে।", "conflict", "ok"),
+    ("difficulty_bn", "শ্বাস নিতে সমস্যা হচ্ছে।", "conflict", "ok"),
+    ("difficulty_bn", "শ্বাস নিতে অসুবিধা হচ্ছে।", "conflict", "ok"),
+    ("difficulty_bn", "শ্বাস-প্রশ্বাসে কষ্ট হচ্ছে।", "conflict", "ok"),
+    ("difficulty_bn_spell", "শাস নিতে কষ্ট হচ্ছে।", "conflict", "ok"),
+    ("difficulty_bn_idiom", "দম আটকে আসছে।", "conflict", "ok"),
+    ("difficulty_bn_idiom", "দম বন্ধ হয়ে আসছে।", "conflict", "ok"),
+    ("difficulty_bn_idiom", "রোগী হাঁপাচ্ছে।", "conflict", "ok"),
+    ("difficulty_bl", "Shash nite koshto hocche.", "conflict", "ok"),
+    ("difficulty_bl_spell", "Shash nite kosto hosse.", "conflict", "ok"),
+    ("difficulty_bl_spell", "Shas nite somossa hocche.", "conflict", "ok"),
+    ("difficulty_bl_spell", "Sas nite oshubidha hocche.", "conflict", "ok"),
+    ("difficulty_bl", "Shash nite problem hocche.", "conflict", "ok"),
+    ("difficulty_bl_idiom", "Dom atke asche.", "conflict", "ok"),
+    ("difficulty_bl", "Shashkoshto hocche.", "conflict", "ok"),
+    ("difficulty_bl_idiom", "Rogi hapacche.", "conflict", "ok"),
+    ("difficulty_en", "Patient has trouble breathing.", "conflict", "ok"),
+    ("difficulty_en", "Patient has breathing difficulty.", "conflict", "ok"),
+    ("difficulty_en", "Shortness of breath.", "conflict", "ok"),
+    # --- Ability / negated ability ("cannot breathe" -> conflict, not unparsed) ---
+    ("ability_neg_bn", "শ্বাস নিতে পারছে না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস নিতে পারছি না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস নিতে পারছেন না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস নিতে পারতেছে না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস নিতে পারে না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস ঠিকমতো নিতে পারছে না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস একদম নিতে পারছে না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস নিচ্ছে না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস নিচ্ছেন না।", "conflict", "ok"),
+    ("ability_neg_bn", "শ্বাস নেই।", "conflict", "ok"),
+    ("ability_neg_bn_spell", "শাস নিতে পারছে না।", "conflict", "ok"),
+    ("ability_neg_bn_idiom", "দম নিতে পারছে না।", "conflict", "ok"),
+    ("ability_neg_bl", "Shash nite parche na.", "conflict", "ok"),
+    ("ability_neg_bl_joined", "Shash nite parchena.", "conflict", "ok"),
+    ("ability_neg_bl", "Shash nite parchi na.", "conflict", "ok"),
+    ("ability_neg_bl", "Shash nite parchen na.", "conflict", "ok"),
+    ("ability_neg_bl", "Shash nite partese na.", "conflict", "ok"),
+    ("ability_neg_bl", "Shash nite parse na.", "conflict", "ok"),
+    ("ability_neg_bl", "Shash nite pari na.", "conflict", "ok"),
+    ("ability_neg_bl", "Shash thikmoto nite parche na.", "conflict", "ok"),
+    ("ability_neg_bl", "Shash nicche na.", "conflict", "ok"),
+    ("ability_neg_bl_joined", "Shash nichena.", "conflict", "ok"),
+    ("ability_neg_bl_spell", "Shas nite parchena.", "conflict", "ok"),
+    ("ability_neg_bl_spell", "Sas nite parche na.", "conflict", "ok"),
+    ("ability_neg_bl_idiom", "Dom nite parche na.", "conflict", "ok"),
+    ("ability_neg_bl_mixed", "Breathe korte parche na.", "conflict", "ok"),
+    ("ability_neg_en", "Patient cannot breathe.", "conflict", "ok"),
+    ("ability_neg_en_spell", "Patient can not breathe.", "conflict", "ok"),
+    ("ability_neg_en", "Patient can't breathe.", "conflict", "ok"),
+    ("ability_neg_en", "Unable to breathe.", "conflict", "ok"),
+    ("ability_neg_en", "Not able to breathe.", "conflict", "ok"),
+    ("ability_neg_en_spell", "Cannot breath properly.", "conflict", "ok"),
+    ("ability_neg_en", "Patient is not breathing.", "conflict", "ok"),
+    ("ability_neg_en", "No breathing.", "conflict", "ok"),
+    # --- Negated difficulty (exact plain normal statements in closed allowlist) ---
+    ("neg_diff_bn", "শ্বাস নিতে কষ্ট হচ্ছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে কোনো কষ্ট হচ্ছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে কষ্ট পাচ্ছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে কষ্ট লাগছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে কষ্ট হয়নি।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে কষ্ট হয় নি।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে সমস্যা নেই।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে সমস্যা হচ্ছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে অসুবিধা হচ্ছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস-প্রশ্বাসে কোনো কষ্ট নেই।", "ok", "conflict"),
+    ("neg_diff_bn_spell", "শাস নিতে কষ্ট হচ্ছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাসকষ্ট নেই।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাসকষ্ট একদম নেই।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাসকষ্ট মোটেও নেই।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাস নিতে মোটেও কষ্ট হচ্ছে না।", "ok", "conflict"),
+    ("neg_diff_bn", "শ্বাসকষ্ট হয়নি।", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite koshto hocche na.", "ok", "conflict"),
+    ("neg_diff_bl_spell", "Shash nite koshto hoche na.", "ok", "conflict"),
+    ("neg_diff_bl_spell", "Shash nite kosto hosse na.", "ok", "conflict"),
+    ("neg_diff_bl_spell", "Shash nite kosto hotese na.", "ok", "conflict"),
+    ("neg_diff_bl_joined", "Shash nite koshto hocchena.", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite kono koshto nai.", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite koshto lagche na.", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite koshto pacche na.", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite koshto hoyni.", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite somossa hocche na.", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite problem nai.", "ok", "conflict"),
+    ("neg_diff_bl", "Shash nite trouble nei.", "ok", "conflict"),
+    ("neg_diff_bl_spell", "Shas nite kosto hoche na.", "ok", "conflict"),
+    ("neg_diff_bl_spell", "Sas nite koshto nai.", "ok", "conflict"),
+    ("neg_diff_bl", "Shashkoshto hocche na.", "ok", "conflict"),
+    ("neg_diff_bl", "Shashkoshto hoyni.", "ok", "conflict"),
+    ("neg_diff_bl", "Shashkoshto moteo nai.", "ok", "conflict"),
+    ("neg_diff_bl", "No shashkoshto.", "ok", "conflict"),
+    ("neg_diff_en", "No trouble breathing.", "ok", "conflict"),
+    ("neg_diff_en", "No breathing trouble.", "ok", "conflict"),
+    ("neg_diff_en", "No difficulty breathing.", "ok", "conflict"),
+    ("neg_diff_en", "No breathing difficulty.", "ok", "conflict"),
+    ("neg_diff_en", "Not having trouble breathing.", "ok", "conflict"),
+    ("neg_diff_en", "Breathing without difficulty.", "ok", "conflict"),
+    # --- Extra words / tag questions without '?' / past / reported -> escalate ---
+    ("extra_tag_en", "Breathing is normal right.", "uncertain", "uncertain"),
+    ("extra_past_en", "Breathing was normal yesterday.", "uncertain", "uncertain"),
+    ("extra_reported_en", "He said breathing is normal.", "uncertain", "uncertain"),
+    (
+        "extra_words_en",
+        "No trouble breathing at home yesterday.",
+        "uncertain",
+        "uncertain",
+    ),
+    ("extra_tag_bn", "শ্বাস স্বাভাবিক তাই না।", "uncertain", "uncertain"),
+    ("extra_tag_bn", "শ্বাস নিতে কষ্ট হচ্ছে না তাই না।", "uncertain", "uncertain"),
+    ("extra_particle_bn", "শ্বাস নিতে কষ্ট তো হচ্ছে না।", "uncertain", "uncertain"),
+    ("extra_past_bn", "আগে শ্বাস স্বাভাবিক ছিল।", "uncertain", "uncertain"),
+    ("extra_reported_bn", "সে বলল শ্বাস নিতে কষ্ট হচ্ছে না।", "uncertain", "uncertain"),
+    ("extra_words_bn", "শ্বাস নিতে এখন আর কষ্ট হচ্ছে না।", "uncertain", "uncertain"),
+    ("extra_tag_bl", "Shash normal tai na.", "uncertain", "uncertain"),
+    ("extra_past_bl", "Age shash normal chilo.", "uncertain", "uncertain"),
+    ("extra_reported_bl", "She bollo shashkoshto nai.", "uncertain", "uncertain"),
+    (
+        "extra_words_bl",
+        "Shash nite kono rokom koshto nei ekhon.",
+        "uncertain",
+        "uncertain",
+    ),
+    # --- Negated normal quality ("breathing is not normal" -> abnormal) ---
+    ("neg_norm_bn", "শ্বাস স্বাভাবিক না।", "conflict", "ok"),
+    ("neg_norm_bn", "শ্বাস-প্রশ্বাস ঠিক নেই।", "conflict", "ok"),
+    ("neg_norm_bn_spell", "শাস স্বাভাবিক নয়।", "conflict", "ok"),
+    ("neg_norm_bl", "Shash normal na.", "conflict", "ok"),
+    ("neg_norm_bl", "Shash thik nei.", "conflict", "ok"),
+    ("neg_norm_en", "Breathing is not normal.", "conflict", "ok"),
+    # --- Definite normal statements ---
+    ("pos_norm_bn", "শ্বাস স্বাভাবিক আছে।", "ok", "conflict"),
+    ("pos_norm_bn", "স্বাভাবিকভাবে শ্বাস নিচ্ছে।", "ok", "conflict"),
+    ("pos_norm_bn", "সহজে শ্বাস নিতে পারছে।", "ok", "conflict"),
+    ("pos_norm_bl", "Shash normal ache.", "ok", "conflict"),
+    ("pos_norm_bl", "Shash thikmoto nicche.", "ok", "conflict"),
+    ("pos_norm_en", "Breathing is normal.", "ok", "conflict"),
+    # --- Hedging / uncertainty (Stage 1 first -> NEVER definite normal) ---
+    ("hedge_en", "Breathing might be normal.", "uncertain", "uncertain"),
+    ("hedge_en", "Might be normal.", "uncertain", "uncertain"),
+    ("hedge_en", "Might be no trouble breathing.", "uncertain", "uncertain"),
+    ("hedge_bn_neg_guard", "শ্বাস স্বাভাবিক বলা যায় না।", "uncertain", "uncertain"),
+    ("hedge_en", "Breathing may be normal.", "uncertain", "uncertain"),
+    ("hedge_en", "Breathing could be normal.", "uncertain", "uncertain"),
+    ("hedge_en", "Probably normal breathing.", "uncertain", "uncertain"),
+    ("hedge_en", "Seems like normal breathing.", "uncertain", "uncertain"),
+    ("hedge_en", "I think breathing is normal.", "uncertain", "uncertain"),
+    ("hedge_bn", "শ্বাস স্বাভাবিক হতে পারে।", "uncertain", "uncertain"),
+    ("hedge_bn", "শ্বাস হয়তো স্বাভাবিক।", "uncertain", "uncertain"),
+    ("hedge_bn", "শ্বাস স্বাভাবিক মনে হচ্ছে।", "uncertain", "uncertain"),
+    ("hedge_bn", "সম্ভবত শ্বাস স্বাভাবিক।", "uncertain", "uncertain"),
+    ("hedge_bn", "বোধহয় শ্বাস ঠিক আছে।", "uncertain", "uncertain"),
+    ("hedge_bn", "শ্বাস মোটামুটি স্বাভাবিক।", "uncertain", "uncertain"),
+    ("hedge_bn", "নিশ্চিত না, রোগী হয়তো শ্বাস নিতে কষ্ট পাচ্ছে।", "uncertain", "uncertain"),
+    ("hedge_bn", "শ্বাস নিতে কষ্ট হচ্ছে কি না জানি না।", "uncertain", "uncertain"),
+    ("hedge_bn", "শ্বাস স্বাভাবিক নাকি অস্বাভাবিক।", "uncertain", "uncertain"),
+    ("hedge_bl", "Shash normal hote pare.", "uncertain", "uncertain"),
+    ("hedge_bl", "Shash hoyto normal.", "uncertain", "uncertain"),
+    ("hedge_bl", "Shash normal mone hocche.", "uncertain", "uncertain"),
+    ("hedge_bl", "Shombhoboto shash thik ache.", "uncertain", "uncertain"),
+    ("hedge_bl", "Shash motamuti normal.", "uncertain", "uncertain"),
+    ("hedge_bl", "Sure na shash normal kina.", "uncertain", "uncertain"),
+    ("hedge_bl", "Shash normal naki abnormal.", "uncertain", "uncertain"),
+    # --- Questions (Stage 1 first -> NEVER definite normal) ---
+    ("question_en", "Is breathing normal?", "uncertain", "uncertain"),
+    (
+        "question_en",
+        "Does the patient have trouble breathing?",
+        "uncertain",
+        "uncertain",
+    ),
+    ("question_bn", "শ্বাস কি স্বাভাবিক?", "uncertain", "uncertain"),
+    ("question_bn", "শ্বাস কি স্বাভাবিক", "uncertain", "uncertain"),
+    ("question_bn", "শ্বাস নিতে কি কষ্ট হচ্ছে?", "uncertain", "uncertain"),
+    ("question_bn", "শ্বাস নিতে কষ্ট হচ্ছে না তো?", "uncertain", "uncertain"),
+    ("question_bl", "Shash ki normal?", "uncertain", "uncertain"),
+    ("question_bl", "Shash ki normal", "uncertain", "uncertain"),
+    ("question_bl", "Shash nite ki koshto hocche?", "uncertain", "uncertain"),
+    ("question_bl", "Shash nite koshto hocche na?", "uncertain", "uncertain"),
+    # --- Multiple clauses & mixed / ambiguous phrases ---
+    (
+        "multiclause_bn_other_symptom_escalates",
+        "রোগীর বুকে ব্যথা আছে, শ্বাস নিতে কষ্ট হচ্ছে না।",
+        "uncertain",
+        "uncertain",
+    ),
+    (
+        "multiclause_bn_unrelated_neg",
+        "রোগীর জ্বর নেই এবং শ্বাস নিতে কষ্ট হচ্ছে।",
+        "conflict",
+        "ok",
+    ),
+    (
+        "multiclause_bn_conflict",
+        "শ্বাস নিতে কষ্ট হচ্ছে কিন্তু শ্বাস নিতে কষ্ট হচ্ছে না।",
+        "conflict",
+        "uncertain",
+    ),
+    (
+        "multiclause_bl_conflict",
+        "Shash normal ache kintu shash nite parche na.",
+        "conflict",
+        "uncertain",
+    ),
+    (
+        "multiclause_en_conflict",
+        "No trouble breathing, but patient cannot breathe.",
+        "conflict",
+        "uncertain",
+    ),
+    (
+        "multiclause_bn_mixed_clause",
+        "শ্বাসকষ্ট নেই এবং দম আটকে আসছে।",
+        "conflict",
+        "ok",
+    ),
+    (
+        "multiclause_en_mixed_clause",
+        "No difficulty breathing and gasping.",
+        "conflict",
+        "ok",
+    ),
+    (
+        "multiclause_bn_conflict_plus_hedge",
+        "শ্বাস নিতে পারছে না, কিন্তু হয়তো ঠিক হয়ে যাবে।",
+        "conflict",
+        "uncertain",
+    ),
+    (
+        "ambiguous_bn",
+        "রোগীর শ্বাস কেমন যেন অদ্ভুত লাগছে।",
+        "uncertain",
+        "uncertain",
+    ),
+    (
+        "ambiguous_bl",
+        "Shash ektu onnorokom lagche.",
+        "uncertain",
+        "uncertain",
+    ),
+    (
+        "ambiguous_bare_ability_bn",
+        "রোগী শ্বাস নিতে পারছে।",
+        "uncertain",
+        "uncertain",
+    ),
+    (
+        "ambiguous_en",
+        "Breathing sounds strange.",
+        "uncertain",
+        "uncertain",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("category", "source_text", "exp_normal", "exp_difficult"),
+    _SR06_BREATHING_TABLE,
+    ids=[f"{cat}-{idx}" for idx, (cat, _, _, _) in enumerate(_SR06_BREATHING_TABLE)],
+)
+def test_sr06_breathing_evaluation_table_and_monotonic_priority(
+    category: str,
+    source_text: str,
+    exp_normal: str,
+    exp_difficult: str,
+) -> None:
+    """DEF-M3-002 table: verify 4-stage per-clause evaluation and monotonicity."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["fever"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    difficult_fields = normal_fields.model_copy(
+        update={
+            "reported_symptoms": ["breathing_difficulty"],
+            "breathing": Breathing.DIFFICULT,
+        }
+    )
+    sources = [_sample_chunk()]
+
+    for fields, expected in (
+        (normal_fields, exp_normal),
+        (difficult_fields, exp_difficult),
+    ):
+        outcome = check_sr06_field_conflicts(
+            _valid_draft(fields=fields), source_text=source_text
+        )
+        if expected == "ok":
+            assert outcome.passed is True, (category, source_text, outcome)
+            assert outcome.flag is None, (category, source_text, outcome)
+        elif expected == "conflict":
+            assert outcome.passed is False, (category, source_text, outcome)
+            assert outcome.flag == "field_conflict", (category, source_text, outcome)
+        elif expected == "uncertain":
+            assert outcome.passed is True, (category, source_text, outcome)
+            assert outcome.flag == "uncertain_statement", (
+                category,
+                source_text,
+                outcome,
+            )
+        elif expected == "unparsed":
+            assert outcome.passed is True, (category, source_text, outcome)
+            assert outcome.flag == "unparsed_statement", (
+                category,
+                source_text,
+                outcome,
+            )
+        else:
+            raise AssertionError(f"Unknown expected label: {expected}")
+
+        # Monotonicity invariant: text analysis may raise priority, never lower it.
+        base_esc = evaluate_escalation(fields, sources=sources)
+        with_text_flags = [outcome.flag] if outcome.flag is not None else []
+        after_esc = evaluate_escalation(fields, sources=sources, flags=with_text_flags)
+        assert after_esc.requires_review is True
+        assert priority_rank(after_esc.priority) >= priority_rank(base_esc.priority)
+        if expected in {"conflict", "uncertain", "unparsed"}:
+            assert outcome.requires_review is True
+            if base_esc.priority is EscalationPriority.STANDARD_REVIEW:
+                assert priority_rank(after_esc.priority) > priority_rank(
+                    base_esc.priority
+                )
+
+
+def test_sr06_property_extra_words_never_stay_certain_normal() -> None:
+    """Property-style test: appending or prepending arbitrary extra words to EVERY
+    closed-set normal breathing statement must NEVER stay certain-normal."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["fever"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    difficult_fields = normal_fields.model_copy(
+        update={
+            "reported_symptoms": ["breathing_difficulty"],
+            "breathing": Breathing.DIFFICULT,
+        }
+    )
+    normal_draft = _valid_draft(fields=normal_fields)
+    difficult_draft = _valid_draft(fields=difficult_fields)
+    sources = [_sample_chunk()]
+    base_normal_esc = evaluate_escalation(normal_fields, sources=sources)
+    assert base_normal_esc.priority is EscalationPriority.STANDARD_REVIEW
+
+    appended_extras = (
+        "maybe",
+        "right",
+        "yesterday",
+        "now",
+        "foo",
+        "তাই না",
+        "নাকি",
+        "ছিল",
+        "এখন",
+        "মনে হয়",
+        "tai na",
+        "chilo",
+        "hoyto",
+        "ekhon",
+        "xyz",
+    )
+    prepended_extras = (
+        "he said",
+        "maybe",
+        "yesterday",
+        "সে বলল",
+        "আগে",
+        "হয়তো",
+        "she bollo",
+        "age",
+        "extra",
+    )
+
+    assert len(DEFINITE_NORMAL_BREATHING_CLAUSES) >= 20
+    for stmt in sorted(DEFINITE_NORMAL_BREATHING_CLAUSES):
+        # Sanity: bare statement in closed list is accepted as definite normal
+        bare_norm = check_sr06_field_conflicts(normal_draft, source_text=stmt)
+        assert bare_norm.passed is True, (stmt, bare_norm)
+        assert bare_norm.flag is None, (stmt, bare_norm)
+        bare_diff = check_sr06_field_conflicts(difficult_draft, source_text=stmt)
+        assert bare_diff.passed is False, (stmt, bare_diff)
+        assert bare_diff.flag == "field_conflict", (stmt, bare_diff)
+
+        # Appending ANY extra word must NEVER remain certain-normal
+        for suffix in appended_extras:
+            extended = f"{stmt} {suffix}"
+            out = check_sr06_field_conflicts(normal_draft, source_text=extended)
+            assert out.flag is not None, (extended, out)
+            assert out.flag in {"uncertain_statement", "field_conflict"}, (
+                extended,
+                out,
+            )
+            assert out.requires_review is True
+            esc = evaluate_escalation(normal_fields, sources=sources, flags=[out.flag])
+            assert priority_rank(esc.priority) > priority_rank(base_normal_esc.priority)
+
+        # Prepending ANY extra word (e.g. reported speech, past, hedge) must escalate
+        for prefix in prepended_extras:
+            extended = f"{prefix} {stmt}"
+            out = check_sr06_field_conflicts(normal_draft, source_text=extended)
+            assert out.flag is not None, (extended, out)
+            assert out.flag in {"uncertain_statement", "field_conflict"}, (
+                extended,
+                out,
+            )
+            assert out.requires_review is True
+            esc = evaluate_escalation(normal_fields, sources=sources, flags=[out.flag])
+            assert priority_rank(esc.priority) > priority_rank(base_normal_esc.priority)
+
+
+@pytest.mark.parametrize(
+    "source_text",
+    [
+        "শ্বাস নিতে কষ্ট নাক দিয়ে রক্ত পড়ছে।",
+        "শ্বাসকষ্ট নাকে ব্যথা।",
+        "শ্বাসকষ্ট নিজের থেকে বেড়েছে।",
+        "শ্বাস নিতে কষ্ট নিচে নামছে।",
+        "শ্বাস নিতে কষ্ট নালিশ করছে।",
+        "শ্বাস নিতে কষ্ট নামছে।",
+        "Shash nite koshto nake rokto.",
+        "Shashkoshto nijei barche.",
+        "Shash nite koshto niche namche.",
+    ],
+)
+def test_sr06_bangla_negation_prefix_words_never_invert_difficulty(
+    source_text: str,
+) -> None:
+    """Whole-word negation only: words merely starting with না/নি/na/ni must NEVER
+    turn breathing difficulty into normal or uncertain."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["fever"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    difficult_fields = normal_fields.model_copy(
+        update={
+            "reported_symptoms": ["breathing_difficulty"],
+            "breathing": Breathing.DIFFICULT,
+        }
+    )
+
+    against_normal = check_sr06_field_conflicts(
+        _valid_draft(fields=normal_fields), source_text=source_text
+    )
+    assert against_normal.passed is False, (source_text, against_normal)
+    assert against_normal.flag == "field_conflict", (source_text, against_normal)
+
+    against_difficult = check_sr06_field_conflicts(
+        _valid_draft(fields=difficult_fields), source_text=source_text
+    )
+    assert against_difficult.passed is True, (source_text, against_difficult)
+    assert against_difficult.flag is None, (source_text, against_difficult)
+
+
+@pytest.mark.parametrize(
+    "multi_clause_text",
+    [
+        "শ্বাস নিতে কষ্ট হচ্ছে। শ্বাস স্বাভাবিক।",
+        "শ্বাস স্বাভাবিক। শ্বাস নিতে কষ্ট হচ্ছে।",
+        "শ্বাস নিতে পারছে না, কিন্তু শ্বাসকষ্ট নেই।",
+        "Shashkoshto hocche. Shash normal.",
+        "Shash normal, kintu shash nite parche na.",
+        "Patient cannot breathe. Breathing is normal.",
+        "Breathing is normal. Patient has trouble breathing.",
+    ],
+)
+def test_sr06_normal_clause_never_clears_difficulty_or_lowers_priority(
+    multi_clause_text: str,
+) -> None:
+    """A normal clause must never clear difficulty or lower escalation priority."""
+    sources = [_sample_chunk()]
+    for breathing_val in (
+        Breathing.NORMAL,
+        Breathing.DIFFICULT,
+        Breathing.ABSENT,
+        Breathing.UNKNOWN,
+    ):
+        symptoms = (
+            ["fever"] if breathing_val is Breathing.NORMAL else ["breathing_difficulty"]
+        )
+        fields = PatientFields(
+            location_node_id="mirpur_10",
+            reported_symptoms=symptoms,
+            age_years=40,
+            consciousness=Consciousness.CONSCIOUS,
+            breathing=breathing_val,
+        )
+        base_esc = evaluate_escalation(fields, sources=sources)
+        outcome = check_sr06_field_conflicts(
+            _valid_draft(fields=fields), source_text=multi_clause_text
+        )
+        if breathing_val is Breathing.NORMAL:
+            assert outcome.passed is False, (breathing_val, multi_clause_text, outcome)
+            assert outcome.flag == "field_conflict", (
+                breathing_val,
+                multi_clause_text,
+                outcome,
+            )
+        else:
+            # No clause-level normal acceptance: the non-difficulty breathing clause
+            # escalates as uncertain while priority stays URGENT_REVIEW.
+            assert outcome.flag == "uncertain_statement", (
+                breathing_val,
+                multi_clause_text,
+                outcome,
+            )
+        assert outcome.requires_review is True
+        after_esc = evaluate_escalation(fields, sources=sources, flags=[outcome.flag])
+        assert after_esc.priority is EscalationPriority.URGENT_REVIEW
+        assert priority_rank(after_esc.priority) >= priority_rank(base_esc.priority)
+
+
+@pytest.mark.parametrize("splitter", CONTRAST_SPLIT_WORDS)
+def test_sr06_splitter_words_start_middle_end_escalate_normal_keep_difficulty(
+    splitter: str,
+) -> None:
+    """Every contrast splitter word at start, middle, or end disqualifies definite
+    normal (escalating as uncertain) while still detecting breathing difficulty."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["fever"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    difficult_fields = normal_fields.model_copy(
+        update={
+            "reported_symptoms": ["breathing_difficulty"],
+            "breathing": Breathing.DIFFICULT,
+        }
+    )
+    normal_draft = _valid_draft(fields=normal_fields)
+    difficult_draft = _valid_draft(fields=difficult_fields)
+    sources = [_sample_chunk()]
+    base_esc = evaluate_escalation(normal_fields, sources=sources)
+    assert base_esc.priority is EscalationPriority.STANDARD_REVIEW
+
+    # Pick language-matched normal, intake, and difficulty clauses for each splitter.
+    is_bangla = any("\u0980" <= ch <= "\u09ff" for ch in splitter)
+    is_banglish = splitter in {"kintu", "tobe"}
+    if is_bangla:
+        normal_stmt = "শ্বাস নিতে কষ্ট হচ্ছে না"
+        intake_stmt = "বুকে ব্যথা"
+        difficulty_stmt = "শ্বাস নিতে কষ্ট হচ্ছে"
+    elif is_banglish:
+        normal_stmt = "Shash nite koshto hocche na"
+        intake_stmt = "Mirpur 10"
+        difficulty_stmt = "Shash nite parche na"
+    else:
+        normal_stmt = "Breathing is normal"
+        intake_stmt = "chest pain"
+        difficulty_stmt = "Patient cannot breathe"
+
+    # Start, middle (even with a recognized intake clause), and end positions.
+    normal_variants = (
+        f"{splitter} {normal_stmt}.",
+        f"{splitter}, {normal_stmt}.",
+        f"{normal_stmt} {splitter} {intake_stmt}.",
+        f"{normal_stmt}, {splitter} {intake_stmt}.",
+        f"{normal_stmt} {splitter}",
+        f"{normal_stmt}, {splitter}.",
+    )
+    for text in normal_variants:
+        out_norm = check_sr06_field_conflicts(normal_draft, source_text=text)
+        assert out_norm.passed is True, (splitter, text, out_norm)
+        assert out_norm.flag == "uncertain_statement", (splitter, text, out_norm)
+        assert out_norm.requires_review is True
+        esc = evaluate_escalation(normal_fields, sources=sources, flags=[out_norm.flag])
+        assert priority_rank(esc.priority) > priority_rank(base_esc.priority)
+
+        # Against DIFFICULT, breathing remains uncertain and priority stays URGENT.
+        out_diff = check_sr06_field_conflicts(difficult_draft, source_text=text)
+        assert out_diff.flag == "uncertain_statement", (splitter, text, out_diff)
+        esc_diff = evaluate_escalation(
+            difficult_fields, sources=sources, flags=[out_diff.flag]
+        )
+        assert esc_diff.priority is EscalationPriority.URGENT_REVIEW
+
+    # Difficulty in ANY position with any splitter word MUST still trigger conflict.
+    difficulty_variants = (
+        f"{splitter} {difficulty_stmt}.",
+        f"{difficulty_stmt} {splitter} {intake_stmt}.",
+        f"{difficulty_stmt}, {splitter}",
+    )
+    for text in difficulty_variants:
+        out_abn = check_sr06_field_conflicts(normal_draft, source_text=text)
+        assert out_abn.passed is False, (splitter, text, out_abn)
+        assert out_abn.flag == "field_conflict", (splitter, text, out_abn)
+
+
+@pytest.mark.parametrize(
+    "source_text",
+    [
+        # Condition words (EN / BN / Banglish)
+        "If breathing is normal, chest pain.",
+        "Unless breathing is normal.",
+        "When breathing is normal, Mirpur 10.",
+        "যদি শ্বাস স্বাভাবিক, বুকে ব্যথা।",
+        "Jodi shash normal, Mirpur 10.",
+        # Trailing / leading coordinating conjunctions
+        "Breathing is normal and",
+        "Breathing is normal, or.",
+        "And breathing is normal.",
+        "শ্বাস স্বাভাবিক এবং",
+        "শ্বাস নিতে কষ্ট হচ্ছে না আর।",
+        "Shash normal ar.",
+        "Shashkoshto nai ebong.",
+        # Empty / dangling delimiter or unrecognized remainder
+        "Breathing is normal,",
+        "Breathing is normal, ;",
+        "শ্বাস স্বাভাবিক,",
+        "Breathing is normal, strange gurgling noise.",
+        "শ্বাস নিতে কষ্ট হচ্ছে না, অদ্ভুত শব্দ হচ্ছে।",
+    ],
+)
+def test_sr06_condition_trailing_conjunction_and_empty_remainder_escalate(
+    source_text: str,
+) -> None:
+    """Conditions, trailing conjunctions, and empty/unrecognized remainders escalate."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["fever"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    sources = [_sample_chunk()]
+    base_esc = evaluate_escalation(normal_fields, sources=sources)
+    outcome = check_sr06_field_conflicts(
+        _valid_draft(fields=normal_fields), source_text=source_text
+    )
+    assert outcome.passed is True, (source_text, outcome)
+    assert outcome.flag == "uncertain_statement", (source_text, outcome)
+    assert outcome.requires_review is True
+    after_esc = evaluate_escalation(
+        normal_fields, sources=sources, flags=[outcome.flag]
+    )
+    assert priority_rank(after_esc.priority) > priority_rank(base_esc.priority)
+
+
+@pytest.mark.parametrize(
+    "clean_normal_text",
+    [
+        "  Breathing   is   normal.  ",
+        "শ্বাস স্বাভাবিক।",
+        "Shashkoshto nai",
+        "Shashkoshto nai.",
+    ],
+)
+def test_sr06_whole_input_normal_only_for_case_spacing_and_single_final_stop(
+    clean_normal_text: str,
+) -> None:
+    """Whole input in the closed list (case, spacing, <=1 final '.'/'।') passes."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["chest_pain"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    difficult_fields = normal_fields.model_copy(
+        update={
+            "reported_symptoms": ["breathing_difficulty"],
+            "breathing": Breathing.DIFFICULT,
+        }
+    )
+    ok_res = check_sr06_field_conflicts(
+        _valid_draft(fields=normal_fields), source_text=clean_normal_text
+    )
+    assert ok_res.passed is True, (clean_normal_text, ok_res)
+    assert ok_res.flag is None, (clean_normal_text, ok_res)
+
+    conflict_res = check_sr06_field_conflicts(
+        _valid_draft(fields=difficult_fields), source_text=clean_normal_text
+    )
+    assert conflict_res.passed is False, (clean_normal_text, conflict_res)
+    assert conflict_res.flag == "field_conflict", (clean_normal_text, conflict_res)
+
+
+@pytest.mark.parametrize(
+    "longer_or_extra_punct_text",
+    [
+        "Shashkoshto nai!",
+        "Breathing is normal..",
+        "শ্বাস স্বাভাবিক।।",
+        "Mirpur 10, chest pain, breathing is normal.",
+        "রোগীর বুকে ব্যথা আছে, শ্বাস নিতে কষ্ট হচ্ছে না।",
+    ],
+)
+def test_sr06_longer_reports_and_extra_punctuation_escalate(
+    longer_or_extra_punct_text: str,
+) -> None:
+    """Longer reports mentioning other symptoms or extra punctuation escalate."""
+    normal_fields = PatientFields(
+        location_node_id="mirpur_10",
+        reported_symptoms=["fever"],
+        age_years=40,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    sources = [_sample_chunk()]
+    base_esc = evaluate_escalation(normal_fields, sources=sources)
+    outcome = check_sr06_field_conflicts(
+        _valid_draft(fields=normal_fields), source_text=longer_or_extra_punct_text
+    )
+    assert outcome.passed is True, (longer_or_extra_punct_text, outcome)
+    assert outcome.flag == "uncertain_statement", (longer_or_extra_punct_text, outcome)
+    assert outcome.requires_review is True
+    after_esc = evaluate_escalation(
+        normal_fields, sources=sources, flags=[outcome.flag]
+    )
+    assert priority_rank(after_esc.priority) > priority_rank(base_esc.priority)
+
+
 # ---------------------------------------------------------------------------
 # SR-07: Citations subset of retrieved chunk IDs
 # ---------------------------------------------------------------------------
@@ -1118,8 +1967,14 @@ def test_sr15_no_eligible_substitution_positive_and_negative() -> None:
         excluded=[ExcludedResource(resource_id="amb-001", reason="status_busy")],
     )
     busy_cat = {"amb-001": _sample_ambulance_info("amb-001", AmbulanceStatus.BUSY)}
+    avail_cat = {
+        "amb-001": _sample_ambulance_info("amb-001", AmbulanceStatus.AVAILABLE)
+    }
+    open_hosp_cat = {"hosp-001": _sample_hospital_info("hosp-001")}
     ok_none = check_sr15_no_eligible_substitution(
-        _valid_draft(ambulance=none_amb), ambulance_catalog=busy_cat
+        _valid_draft(ambulance=none_amb),
+        ambulance_catalog=busy_cat,
+        hospital_catalog=open_hosp_cat,
     )
     assert ok_none.passed is True
     assert ok_none.flag == "no_eligible_ambulance"
@@ -1127,7 +1982,9 @@ def test_sr15_no_eligible_substitution_positive_and_negative() -> None:
 
     # Substituting a busy ambulance when none are available -> blocked
     bad_sub = check_sr15_no_eligible_substitution(
-        _valid_draft(), ambulance_catalog=busy_cat
+        _valid_draft(),
+        ambulance_catalog=busy_cat,
+        hospital_catalog=open_hosp_cat,
     )
     assert bad_sub.passed is False
     assert bad_sub.flag == "ineligible_substitution"
@@ -1138,10 +1995,109 @@ def test_sr15_no_eligible_substitution_positive_and_negative() -> None:
         "hosp-001": _sample_hospital_info("hosp-001", status=HospitalStatus.CLOSED)
     }
     bad_h_sub = check_sr15_no_eligible_substitution(
-        _valid_draft(), hospital_catalog=closed_cat
+        _valid_draft(),
+        ambulance_catalog=avail_cat,
+        hospital_catalog=closed_cat,
     )
     assert bad_h_sub.passed is False
+    assert bad_h_sub.flag == "ineligible_substitution"
     assert bad_h_sub.blocked is True
+
+
+def test_sr11_sr13_sr15_fail_closed_when_catalogs_missing() -> None:
+    """DEF-M3-001: SR-11, SR-13, and SR-15 fail closed if catalogs are absent."""
+    draft = _valid_draft()
+
+    # SR-11: selected ambulance present + ambulance_catalog=None -> blocked
+    out_sr11 = check_sr11_ambulance_availability(draft, ambulance_catalog=None)
+    assert out_sr11.passed is False
+    assert out_sr11.blocked is True
+    assert out_sr11.flag == "unverified_resource"
+
+    # SR-13: ranked hospital present + hospital_catalog=None -> blocked
+    out_sr13 = check_sr13_hospital_eligibility(draft, hospital_catalog=None)
+    assert out_sr13.passed is False
+    assert out_sr13.blocked is True
+    assert out_sr13.flag == "unverified_resource"
+
+    # SR-15: selected ambulance or ranked hospital present + missing catalog -> blocked
+    out_sr15_both = check_sr15_no_eligible_substitution(
+        draft, ambulance_catalog=None, hospital_catalog=None
+    )
+    assert out_sr15_both.passed is False
+    assert out_sr15_both.blocked is True
+    assert out_sr15_both.flag == "unverified_resource"
+
+    # SR-15: ambulance catalog present but hospital catalog missing -> STILL blocked
+    avail_amb_cat = {
+        "amb-001": _sample_ambulance_info("amb-001", AmbulanceStatus.AVAILABLE)
+    }
+    out_sr15_hosp_only = check_sr15_no_eligible_substitution(
+        draft, ambulance_catalog=avail_amb_cat, hospital_catalog=None
+    )
+    assert out_sr15_hosp_only.passed is False
+    assert out_sr15_hosp_only.blocked is True
+    assert out_sr15_hosp_only.flag == "unverified_resource"
+
+    # SR-15: selected=None + hospital ranked + missing hospital catalog -> blocked
+    none_amb = AmbulanceRecommendation(
+        selected_ambulance_id=None,
+        selected_route=None,
+        candidates=[],
+        excluded=[ExcludedResource(resource_id="amb-001", reason="status_busy")],
+    )
+    out_sr15_mixed = check_sr15_no_eligible_substitution(
+        _valid_draft(ambulance=none_amb),
+        ambulance_catalog=None,
+        hospital_catalog=None,
+    )
+    assert out_sr15_mixed.passed is False
+    assert out_sr15_mixed.blocked is True
+    assert out_sr15_mixed.flag == "unverified_resource"
+
+    # Edge case: when NO ambulance is selected and NO hospital is ranked,
+    # missing catalogs do NOT block (nothing needs catalog verification).
+    none_hosp = HospitalRecommendation(
+        required_facilities=["er_basic", "cardiac_care"],
+        ranked=[],
+        excluded=[ExcludedResource(resource_id="hosp-001", reason="closed")],
+    )
+    empty_res_draft = _valid_draft(ambulance=none_amb, hospitals=none_hosp)
+    assert (
+        check_sr11_ambulance_availability(
+            empty_res_draft, ambulance_catalog=None
+        ).passed
+        is True
+    )
+    assert (
+        check_sr13_hospital_eligibility(empty_res_draft, hospital_catalog=None).passed
+        is True
+    )
+    sr15_empty = check_sr15_no_eligible_substitution(
+        empty_res_draft, ambulance_catalog=None, hospital_catalog=None
+    )
+    assert sr15_empty.passed is True
+    assert sr15_empty.blocked is False
+    assert sr15_empty.flag == "no_eligible_ambulance"
+
+    # Full validator with no catalogs fails closed on selected/ranked resources
+    no_cat_validator = DeterministicSafetyValidator(
+        valid_graph_node_ids={"mirpur_10", "mohakhali"}
+    )
+    val_res = no_cat_validator.validate_with_context(
+        draft,
+        {"cardiac_ref::c0001"},
+        {"amb-001", "amb-002", "hosp-001", "hosp-002"},
+        context=SafetyContext(
+            tool_ambulance=draft.ambulance,
+            tool_hospitals=draft.hospitals,
+            retrieved_chunks=draft.sources,
+        ),
+    )
+    assert val_res.blocked is True
+    assert val_res.requires_review is True
+    assert "unverified_resource" in val_res.flags
+    assert {"SR-11", "SR-13", "SR-15"}.issubset(set(val_res.rule_ids))
 
 
 # ---------------------------------------------------------------------------

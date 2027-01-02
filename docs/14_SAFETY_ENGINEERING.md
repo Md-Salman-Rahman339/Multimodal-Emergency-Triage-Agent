@@ -206,16 +206,16 @@ clinically safe.
 | SR-03 | COMPLETE | `src/triage/safety/rules.py` (`check_sr03_age_bounds`) | `tests/unit/test_safety.py::test_sr03_age_bounds_positive_and_negative` |
 | SR-04 | COMPLETE | `src/triage/safety/rules.py` (`check_sr04_unknown_preserved`), `src/triage/safety/escalation.py` (`evaluate_escalation`) | `tests/unit/test_safety.py::test_sr04_unknown_fields_preserved_positive_and_negative`, `test_missing_data_never_lowers_escalation_urgency` |
 | SR-05 | COMPLETE | `src/triage/safety/rules.py` (`check_sr05_location_node`), `src/triage/agent/orchestrator.py` | `tests/unit/test_safety.py::test_sr05_location_node_positive_and_negative` |
-| SR-06 | **PARTIAL** | `src/triage/safety/rules.py` (`check_sr06_field_conflicts`, `_check_structured_field_contradictions`) | `tests/unit/test_safety.py::test_sr06_field_conflicts_positive_and_negative`, `test_sr06_structured_contradictions_negation_and_uncertainty` |
+| SR-06 | **PARTIAL** | `src/triage/safety/rules.py` (`check_sr06_field_conflicts`, `_check_structured_field_contradictions`) | `tests/unit/test_safety.py::test_sr06_field_conflicts_positive_and_negative`, `test_sr06_structured_contradictions_negation_and_uncertainty`, `test_sr06_bangla_breathing_difficulty_and_negation` |
 | SR-07 | COMPLETE | `src/triage/safety/rules.py` (`check_sr07_citations`) | `tests/unit/test_safety.py::test_sr07_citations_positive_and_negative` |
 | SR-08 | COMPLETE | `src/triage/safety/rules.py` (`check_sr08_resource_and_route_grounding`, `load_graph_node_ids`) | `tests/unit/test_safety.py::test_sr08_resource_and_route_grounding_positive_and_negative` |
 | SR-09 | COMPLETE | `src/triage/safety/rules.py` (`check_sr09_untrusted_data_injection`), `src/triage/agent/prompts.py` | `tests/unit/test_safety.py::test_sr09_untrusted_data_injection_positive_and_negative`, `tests/integration/test_audit_integration.py::test_tool_failure_and_injection_audit_fail_closed_in_sqlite` |
 | SR-10 | COMPLETE | `src/triage/safety/rules.py` (`check_sr10_no_diagnosis_or_treatment`, `ALLOWED_SYMPTOM_CODES`, `ALLOWED_FLAG_CODES`, `compose_template_summary`) | `tests/unit/test_safety.py::test_sr10_no_diagnosis_or_treatment_positive_and_negative`, `tests/integration/test_audit_integration.py::test_orchestrator_blocks_and_omits_unknown_symptoms_and_node_from_summary` |
-| SR-11 | COMPLETE | `src/triage/safety/rules.py` (`check_sr11_ambulance_availability`) | `tests/unit/test_safety.py::test_sr11_ambulance_availability_positive_and_negative` |
+| SR-11 | COMPLETE | `src/triage/safety/rules.py` (`check_sr11_ambulance_availability`) | `tests/unit/test_safety.py::test_sr11_ambulance_availability_positive_and_negative`, `test_sr11_sr13_sr15_fail_closed_when_catalogs_missing` |
 | SR-12 | COMPLETE | `src/triage/safety/rules.py` (`check_sr12_route_reachability`) | `tests/unit/test_safety.py::test_sr12_route_reachability_positive_and_negative` |
-| SR-13 | COMPLETE | `src/triage/safety/rules.py` (`check_sr13_hospital_eligibility`) | `tests/unit/test_safety.py::test_sr13_hospital_eligibility_property_sweep` |
+| SR-13 | COMPLETE | `src/triage/safety/rules.py` (`check_sr13_hospital_eligibility`) | `tests/unit/test_safety.py::test_sr13_hospital_eligibility_property_sweep`, `test_sr11_sr13_sr15_fail_closed_when_catalogs_missing` |
 | SR-14 | COMPLETE | `src/triage/safety/rules.py` (`check_sr14_exclusion_reasons`) | `tests/unit/test_safety.py::test_sr14_exclusion_reasons_positive_and_negative` |
-| SR-15 | COMPLETE | `src/triage/safety/rules.py` (`check_sr15_no_eligible_substitution`) | `tests/unit/test_safety.py::test_sr15_no_eligible_substitution_positive_and_negative` |
+| SR-15 | COMPLETE | `src/triage/safety/rules.py` (`check_sr15_no_eligible_substitution`) | `tests/unit/test_safety.py::test_sr15_no_eligible_substitution_positive_and_negative`, `test_sr11_sr13_sr15_fail_closed_when_catalogs_missing` |
 | SR-16 | COMPLETE | `src/triage/safety/rules.py` (`derive_required_facilities`, `check_sr16_deterministic_required_facilities`) | `tests/unit/test_safety.py::test_sr16_deterministic_required_facilities_positive_and_negative` |
 | SR-17 | **NOT COMPLETE** (M1 wiring pending) | `src/triage/safety/review.py` (`validate_case_transition`, `validate_review_decision`, `GuardedReviewRepository`) | `tests/unit/test_safety.py::test_sr17_and_sr18_review_gate_and_state_machine`, `tests/integration/test_audit_integration.py::test_guarded_repositories_enforce_redaction_and_human_only_review_e2e` |
 | SR-18 | COMPLETE | `src/triage/safety/review.py` (`validate_case_transition`, `validate_review_decision`), `src/triage/agent/orchestrator.py` | `tests/unit/test_safety.py::test_sr17_and_sr18_review_gate_and_state_machine`, `tests/integration/test_audit_integration.py::test_text_case_sqlite_audit_ordering_review_and_append_only` |
@@ -252,15 +252,27 @@ clinically safe.
   and needs verifying** (e.g., missing `tool_ambulance` blocks when
   `draft.ambulance` is not `None`). Unknown or unapproved values never appear in
   any composed summary.
-- **SR-06 (`PARTIAL` — synonym-based conflict detection is incomplete):**
+- **SR-06 (`PARTIAL` — fail-safe whole-input normal breathing; synonym detection incomplete):**
   `check_sr06_field_conflicts` performs deterministic structured contradiction
-  checks on `PatientFields` and cross-source fields, plus clause-level
-  negation-aware parsing in English, Bangla, and Banglish. Synonym-based free-text
-  conflict detection is inherently incomplete and cannot catch every idiom, regional
-  phrasing, sarcasm, or multi-sentence coreference. Consequently, SR-06 is marked
-  **PARTIAL**; unrecognized or uncertain statements emit `unparsed_statement` or
-  `uncertain_statement`, force human escalation (`ELEVATED_REVIEW` or higher), and
-  never lower priority.
+  checks on `PatientFields` and cross-source fields, plus fail-safe text checks
+  in English, Bangla, and Banglish with strict whole-word negation boundaries
+  (`(?<![\u0980-\u09FF])` / `(?![\u0980-\u09FF])` for Bengali script). There is
+  **no clause-based acceptance of normal breathing**: an input counts as
+  definitely `normal` **only** when the entire input (after normalizing Unicode
+  NFC, case, spacing, and at most one final `.` or `।`) exactly matches an entry
+  in `DEFINITE_NORMAL_BREATHING_CLAUSES`. Otherwise, breathing difficulty
+  detection still inspects each clause, and any other input that mentions
+  breathing (including ordinary multi-symptom reports such as
+  `"Mirpur 10, chest pain, breathing is normal."`, hedges, contrast/condition
+  words, tag questions without `?`, past/reported speech, or extra words)
+  escalates as `uncertain_statement`. **Documented trade-off:** ordinary reports
+  that mention both other symptoms and normal breathing—and genuinely normal
+  sentences with extra qualifiers—intentionally escalate to human review rather
+  than risk a false `normal` classification, and rule-based conflict detection
+  remains incomplete for arbitrary idioms or multi-sentence coreference.
+  Consequently, SR-06 remains marked **PARTIAL**, and text analysis can only
+  preserve or raise escalation priority—never lower it or clear another clause's
+  difficulty.
 - **SR-17 and SR-19 (Member 1 storage/API integration pending):**
   Member 3 provides `GuardedReviewRepository` and `GuardedAuditRepository` in
   `src/triage/safety/review.py` and enforces redaction + fail-closed audit writes
@@ -281,6 +293,11 @@ clinically safe.
   priority (never a clinical triage level), and `escalation_confidence_threshold` is
   an optional policy parameter (disabled when `None`), not a calibrated clinical
   probability.
-- Catalog-backed checks in `SR-11`, `SR-13`, and `SR-15` validate against injected
-  resource snapshots; live resource filtering in `src/triage/resources/` belongs to
-  Member 4.
+- Catalog-backed checks in `SR-11`, `SR-13`, and `SR-15` fail closed
+  (`blocked=True`, flag `unverified_resource`) whenever a selected ambulance or
+  ranked hospital cannot be verified because `ambulance_catalog` or
+  `hospital_catalog` is absent, and `TriageOrchestrator` withholds unverified
+  resources from the composed summary. Callers constructing `TriageOrchestrator`
+  or `DeterministicSafetyValidator` must inject resource catalogs for selected
+  or ranked resources to pass safety; live resource filtering in
+  `src/triage/resources/` belongs to Member 4.

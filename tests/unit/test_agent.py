@@ -32,11 +32,14 @@ from triage.agent import (
 )
 from triage.agent.schemas import ExtractFieldsArgs
 from triage.core.enums import (
+    AmbulanceStatus,
     Breathing,
     CaseStatus,
     Consciousness,
     ExtractionMethod,
+    HospitalStatus,
     InputType,
+    VehicleType,
 )
 from triage.core.exceptions import (
     ConflictError,
@@ -46,11 +49,13 @@ from triage.core.exceptions import (
 )
 from triage.core.models import (
     DEFAULT_DISCLAIMER,
+    AmbulanceInfo,
     AmbulanceRecommendation,
     AuditEvent,
     CaseRecord,
     ExcludedResource,
     HospitalCandidate,
+    HospitalInfo,
     HospitalRecommendation,
     PatientFields,
     Recommendation,
@@ -296,6 +301,43 @@ def _text_case(
     )
 
 
+def _sample_catalogs() -> tuple[dict[str, AmbulanceInfo], dict[str, HospitalInfo]]:
+    """Matching verified catalogs for _FakeAmbulanceService and _FakeHospitalService."""
+    amb_cat = {
+        "amb-001": AmbulanceInfo(
+            ambulance_id="amb-001",
+            call_sign="A-1",
+            status=AmbulanceStatus.AVAILABLE,
+            node_id="mirpur_2",
+            vehicle_type=VehicleType.ADVANCED,
+            crew_count=2,
+            speed_kmph=40.0,
+            equipment=["oxygen"],
+            fuel_pct=90,
+        )
+    }
+    hosp_cat = {
+        "hosp-001": HospitalInfo(
+            hospital_id="hosp-001",
+            name="Synthetic Mirpur General Hospital",
+            node_id="mirpur_11",
+            ed_active=True,
+            capacity=12,
+            ed_beds_free=5,
+            status=HospitalStatus.OPEN,
+            facilities={
+                "er_basic": True,
+                "cardiac_care": True,
+                "ventilator": True,
+                "trauma": True,
+                "burn_unit": True,
+                "pediatric": True,
+            },
+        )
+    }
+    return amb_cat, hosp_cat
+
+
 def test_orchestrator_matches_protocol_and_runs_text_pipeline_with_real_retriever() -> (
     None
 ):
@@ -314,6 +356,7 @@ def test_orchestrator_matches_protocol_and_runs_text_pipeline_with_real_retrieve
         breathing=Breathing.DIFFICULT,
     )
     hosp_svc = _FakeHospitalService()
+    amb_cat, hosp_cat = _sample_catalogs()
     orchestrator: Orchestrator = TriageOrchestrator(
         extractor=_FakeExtractor(fields),
         retriever=_build_real_m3_retriever(),
@@ -322,11 +365,14 @@ def test_orchestrator_matches_protocol_and_runs_text_pipeline_with_real_retrieve
         case_repo=case_store,
         audit_repo=audit_store,
         recommendation_repo=rec_store,
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
     )
 
     result = orchestrator.process(case)
 
     assert result.status is CaseStatus.PENDING_REVIEW
+    assert result.safety.blocked is False
     assert result.draft.requires_human_review is True
     assert result.draft.disclaimer == DEFAULT_DISCLAIMER
     assert result.draft.sources  # real M3 retriever populated chunks
@@ -610,6 +656,7 @@ def test_injected_llm_has_no_effect_and_template_is_always_used(
     )
     fake_llm = _FakeLLMClient(response=llm_response, error=llm_error)
 
+    amb_cat, hosp_cat = _sample_catalogs()
     orch = TriageOrchestrator(
         extractor=_FakeExtractor(fields),
         retriever=retriever,
@@ -617,6 +664,8 @@ def test_injected_llm_has_no_effect_and_template_is_always_used(
         hospital_service=_FakeHospitalService(),
         llm_client=fake_llm,
         allow_llm_explanation=allow_flag,
+        ambulance_catalog=amb_cat,
+        hospital_catalog=hosp_cat,
     )
     result = orch.process(_text_case())
 
@@ -1036,3 +1085,154 @@ def test_orchestrator_enforces_human_review_regardless_of_safety_validator() -> 
         assert recomp.status is CaseStatus.PENDING_REVIEW
         assert recomp.draft.requires_human_review is True
         assert recomp.safety.requires_review is True
+
+
+def test_orchestrator_fails_closed_when_resource_catalogs_missing() -> None:
+    """DEF-M3-001: Orchestrator without catalogs blocks unverified resources."""
+    busy_route = RouteResult(
+        found=True,
+        path_node_ids=["mirpur_2", "mirpur_10"],
+        cost_min=5.0,
+        distance_km=2.0,
+        explored_nodes=2,
+        runtime_ms=0.5,
+    )
+    bad_amb = AmbulanceRecommendation(
+        selected_ambulance_id="amb-busy",
+        selected_route=busy_route,
+        candidates=["amb-busy"],
+        excluded=[],
+    )
+    bad_hosp = HospitalRecommendation(
+        required_facilities=["er_basic", "cardiac_care"],
+        ranked=[
+            HospitalCandidate(
+                hospital_id="hosp-closed",
+                name="Closed Synthetic Hospital",
+                rank=1,
+                estimated_cost_min=5.0,
+                route=busy_route,
+                reasons=["open"],
+            )
+        ],
+        excluded=[],
+    )
+    fields = PatientFields(
+        location_text="Mirpur 10",
+        location_node_id="mirpur_10",
+        reported_symptoms=["chest_pain"],
+        age_years=55,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+    orch = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_build_real_m3_retriever(),
+        ambulance_service=_FakeAmbulanceService(result=bad_amb),
+        hospital_service=_FakeHospitalService(result=bad_hosp),
+    )
+
+    result = orch.process(_text_case("Mirpur 10 chest pain age 55 conscious"))
+
+    assert result.status is CaseStatus.PENDING_REVIEW
+    assert result.safety.requires_review is True
+    assert result.safety.blocked is True
+    assert "unverified_resource" in result.draft.flags
+    assert {"SR-11", "SR-13", "SR-15"}.issubset(set(result.safety.rule_ids))
+    assert "amb-busy" not in result.draft.summary
+    assert "hosp-closed" not in result.draft.summary
+
+
+def test_orchestrator_partial_catalog_withholds_only_unverified_resource() -> None:
+    """DEF-M3-001 edge cases: missing one catalog blocks and hides only that side."""
+    amb_cat, hosp_cat = _sample_catalogs()
+    fields = PatientFields(
+        location_text="Mirpur 10",
+        location_node_id="mirpur_10",
+        reported_symptoms=["chest_pain"],
+        age_years=55,
+        consciousness=Consciousness.CONSCIOUS,
+        breathing=Breathing.NORMAL,
+    )
+
+    # Ambulance catalog present, hospital catalog missing -> blocks SR-13/SR-15
+    orch_no_hosp = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_build_real_m3_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        ambulance_catalog=amb_cat,
+        hospital_catalog=None,
+    )
+    res_no_hosp = orch_no_hosp.process(_text_case("Mirpur 10 chest pain"))
+    assert res_no_hosp.safety.blocked is True
+    assert "unverified_resource" in res_no_hosp.draft.flags
+    assert "SR-13" in res_no_hosp.safety.rule_ids
+    assert "SR-15" in res_no_hosp.safety.rule_ids
+    assert "SR-11" not in res_no_hosp.safety.rule_ids
+    assert "amb-001" in res_no_hosp.draft.summary
+    assert "hosp-001" not in res_no_hosp.draft.summary
+
+    # Hospital catalog present, ambulance catalog missing -> blocks SR-11/SR-15
+    orch_no_amb = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_build_real_m3_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        ambulance_catalog=None,
+        hospital_catalog=hosp_cat,
+    )
+    res_no_amb = orch_no_amb.process(_text_case("Mirpur 10 chest pain"))
+    assert res_no_amb.safety.blocked is True
+    assert "unverified_resource" in res_no_amb.draft.flags
+    assert "SR-11" in res_no_amb.safety.rule_ids
+    assert "SR-15" in res_no_amb.safety.rule_ids
+    assert "SR-13" not in res_no_amb.safety.rule_ids
+    assert "amb-001" not in res_no_amb.draft.summary
+    assert "hosp-001" in res_no_amb.draft.summary
+
+    # Catalogs provided with busy ambulance & closed hospital -> ineligible flags
+    busy_amb_cat = {
+        "amb-001": amb_cat["amb-001"].model_copy(
+            update={"status": AmbulanceStatus.BUSY}
+        )
+    }
+    closed_hosp_cat = {
+        "hosp-001": hosp_cat["hosp-001"].model_copy(
+            update={"status": HospitalStatus.CLOSED}
+        )
+    }
+    orch_bad_cats = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_build_real_m3_retriever(),
+        ambulance_service=_FakeAmbulanceService(),
+        hospital_service=_FakeHospitalService(),
+        ambulance_catalog=busy_amb_cat,
+        hospital_catalog=closed_hosp_cat,
+    )
+    res_bad = orch_bad_cats.process(_text_case("Mirpur 10 chest pain"))
+    assert res_bad.safety.blocked is True
+    assert "ineligible_ambulance_selected" in res_bad.draft.flags
+    assert "ineligible_hospital_selected" in res_bad.draft.flags
+    assert "amb-001" not in res_bad.draft.summary
+    assert "hosp-001" not in res_bad.draft.summary
+
+    # No selected ambulance & no ranked hospital with no catalogs -> does not block
+    no_amb = AmbulanceRecommendation(
+        selected_ambulance_id=None,
+        excluded=[ExcludedResource(resource_id="amb-001", reason="busy")],
+    )
+    no_hosp = HospitalRecommendation(
+        required_facilities=["er_basic", "cardiac_care"],
+        ranked=[],
+        excluded=[ExcludedResource(resource_id="hosp-001", reason="closed")],
+    )
+    orch_empty_res = TriageOrchestrator(
+        extractor=_FakeExtractor(fields),
+        retriever=_build_real_m3_retriever(),
+        ambulance_service=_FakeAmbulanceService(result=no_amb),
+        hospital_service=_FakeHospitalService(result=no_hosp),
+    )
+    res_empty = orch_empty_res.process(_text_case("Mirpur 10 chest pain"))
+    assert res_empty.safety.blocked is False
+    assert "unverified_resource" not in res_empty.draft.flags

@@ -29,10 +29,11 @@ from __future__ import annotations
 import csv
 import math
 import re
+import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
@@ -135,6 +136,7 @@ ALLOWED_FLAG_CODES: frozenset[str] = frozenset(
         "ineligible_hospital_selected",
         "missing_exclusion_reason",
         "ineligible_substitution",
+        "unverified_resource",
         "nondeterministic_required_facilities",
         "low_extraction_confidence",
         "low_asr_confidence",
@@ -180,45 +182,110 @@ _CITATION_MARKER_RE = re.compile(r"\[([A-Za-z0-9_.-]+)#([A-Za-z0-9_:.-]+)\]")
 # Structured symptom sets used by SR-06 internal contradiction checks.
 _ABNORMAL_BREATHING_SYMPTOMS: frozenset[str] = frozenset({"breathing_difficulty"})
 
-# Clause splitter for compositional negation handling (EN / BN / Banglish).
-_CLAUSE_SPLIT_RE = re.compile(
-    r"(?:[.!?।,;\n]+|\b(?:but|however|yet|although|though|kintu|tobe)\b|"
-    r"(?:কিন্তু|তবে|আবার|যদিও))",
-    re.IGNORECASE,
+# Bengali script zero-width word boundaries so short words like "না", "নি",
+# "দম", "শাস", "কি", or "তবে" NEVER match inside longer Bangla words
+# (e.g. "নাক", "নিচে", "নামছে", "একদম", "প্রশাসন", "কিন্তু").
+_BN_WB_L = r"(?<![\u0980-\u09FF])"
+_BN_WB_R = r"(?![\u0980-\u09FF])"
+
+
+def _nfc(text: str) -> str:
+    """Normalize Unicode NFC so Bangla nukta variants match canonically."""
+    return unicodedata.normalize("NFC", text)
+
+
+def _compile_nfc(pattern: str, flags: int = 0) -> re.Pattern[str]:
+    """Compile a regex after NFC-normalizing Bangla characters."""
+    return re.compile(_nfc(pattern), flags)
+
+
+# Contrast/concessive splitter words used by _CLAUSE_SPLIT_RE (EN/BN/Banglish).
+_CONTRAST_SPLIT_WORDS_LATIN: tuple[str, ...] = (
+    "but",
+    "however",
+    "yet",
+    "although",
+    "though",
+    "kintu",
+    "tobe",
+)
+_CONTRAST_SPLIT_WORDS_BN: tuple[str, ...] = tuple(
+    _nfc(word) for word in ("কিন্তু", "তবে", "আবার", "যদিও")
+)
+CONTRAST_SPLIT_WORDS: tuple[str, ...] = (
+    *_CONTRAST_SPLIT_WORDS_LATIN,
+    *_CONTRAST_SPLIT_WORDS_BN,
 )
 
-# SR-06 compositional negation patterns (evaluated in strict precedence order:
-# negated-negative -> negated-positive -> unnegated-negative -> unnegated-positive).
+# Clause splitter for consciousness and breathing-difficulty detection.
+# Preserves '?' at the end of interrogative clauses so uncertainty catches questions.
+_CLAUSE_SPLIT_RE = _compile_nfc(
+    r"(?:(?<=\?)\s+|"
+    r"[.!।,;\n]+|"
+    r"\b(?:"
+    + "|".join(_CONTRAST_SPLIT_WORDS_LATIN)
+    + r")\b|"
+    + _BN_WB_L
+    + r"(?:"
+    + "|".join(_CONTRAST_SPLIT_WORDS_BN)
+    + r")"
+    + _BN_WB_R
+    + r")",
+    re.I,
+)
+
+
+def _split_clauses(text: str) -> list[str]:
+    """Split normalized text into clauses while preserving '?' markers."""
+    normalized = _nfc(text.strip())
+    return [c.strip() for c in _CLAUSE_SPLIT_RE.split(normalized) if c.strip()]
+
+
+def _normalize_whole_input_for_normal(text: str) -> str:
+    """Normalize NFC, case, spacing, and at most one final '.' or '।'."""
+    cleaned = _nfc(text).strip()
+    if cleaned.endswith((".", "।")):
+        cleaned = cleaned[:-1].strip()
+    return " ".join(cleaned.lower().split())
+
+
+# SR-06 compositional negation patterns for consciousness (whole-word negation).
 _NEG_UNCONSCIOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
+    _compile_nfc(
         r"\b(?:not|no\s+longer|never|isn'?t|aren'?t)\s+"
         r"(?:unconscious|unresponsive|passed\s+out|fainted|in\s+a\s+coma)\b",
         re.I,
     ),
-    re.compile(r"(?:অচেতন|অজ্ঞান|বেহুঁশ|বেহুশ)\s*(?:না|নয়|নয়)"),
-    re.compile(
+    _compile_nfc(_BN_WB_L + r"(?:অচেতন|অজ্ঞান|বেহুঁশ|বেহুশ)\s+" + r"(?:না|নয়|নয়)" + _BN_WB_R),
+    _compile_nfc(
         r"\b(?:unconscious|ogyan|oggyan|ocheton|behush)\s+(?:na|noy|noi)\b",
         re.I,
     ),
 )
 _NEG_CONSCIOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"\b(?:not|never|no\s+longer|isn'?t|aren'?t|cannot|can'?t|unable\s+to|"
-        r"hardly|barely)\s+(?:fully\s+)?(?:conscious|awake|alert|responsive|"
-        r"responding|talking|speaking)\b",
+    _compile_nfc(
+        r"\b(?:not|never|no\s+longer|isn'?t|aren'?t|cannot|can\s+not|can'?t|"
+        r"unable\s+to|hardly|barely)\s+(?:fully\s+)?(?:conscious|awake|alert|"
+        r"responsive|responding|talking|speaking)\b",
         re.I,
     ),
-    re.compile(
+    _compile_nfc(
         r"\b(?:no\s+response|lost\s+consciousness|without\s+consciousness)\b",
         re.I,
     ),
-    re.compile(
-        r"(?:সচেতন\s*(?:না|নয়|নয়|নেই|নাই)|"
-        r"কথা\s*বল(?:ছে|তে\s*পারছে)\s*(?:না|নি)|"
-        r"সাড়া\s*দিচ্ছে\s*(?:না|নি)|"
-        r"জ্ঞান\s*(?:নেই|নাই|হারিয়েছে|হারিয়েছে|চলে\s*গেছে))"
+    _compile_nfc(
+        _BN_WB_L
+        + r"(?:সচেতন\s+(?:না|নয়|নয়|নেই|নাই)"
+        + _BN_WB_R
+        + r"|কথা\s+বল(?:ছে|তে\s+পারছে)\s+(?:না|নি)"
+        + _BN_WB_R
+        + r"|সাড়া\s+দিচ্ছে\s+(?:না|নি)"
+        + _BN_WB_R
+        + r"|জ্ঞান\s+(?:নেই|নাই|হারিয়েছে|হারিয়েছে|চলে\s+গেছে)"
+        + _BN_WB_R
+        + r")"
     ),
-    re.compile(
+    _compile_nfc(
         r"\b(?:(?:conscious|socheton|shocheton|awake|alert)\s+"
         r"(?:na|noy|noi|nai|nei)|"
         r"(?:hush|hosh|sense|gyan)\s+(?:nai|nei|na|chole\s+geche|hariyeche)|"
@@ -228,90 +295,313 @@ _NEG_CONSCIOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
 )
 _POS_UNCONSCIOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
+    _compile_nfc(
         r"\b(?:unconscious|unresponsive|passed\s+out|fainted|in\s+a\s+coma)\b",
         re.I,
     ),
-    re.compile(r"(?:অচেতন|অজ্ঞান|বেহুঁশ|বেহুশ)"),
-    re.compile(r"\b(?:ogyan|oggyan|ocheton|behush)\b", re.I),
+    _compile_nfc(_BN_WB_L + r"(?:অচেতন|অজ্ঞান|বেহুঁশ|বেহুশ)" + _BN_WB_R),
+    _compile_nfc(r"\b(?:ogyan|oggyan|ocheton|behush)\b", re.I),
 )
 _POS_CONSCIOUS_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
+    _compile_nfc(
         r"\b(?:conscious|awake|alert|responsive|talking|speaking)\b",
         re.I,
     ),
-    re.compile(r"(?:সচেতন|কথা\s*বলছে|সাড়া\s*দিচ্ছে|জ্ঞান\s*(?:আছে|ফিরেছে))"),
-    re.compile(
+    _compile_nfc(
+        _BN_WB_L + r"(?:সচেতন|কথা\s+বলছে|সাড়া\s+দিচ্ছে|জ্ঞান\s+(?:আছে|ফিরেছে))" + _BN_WB_R
+    ),
+    _compile_nfc(
         r"\b(?:(?:conscious|socheton|shocheton|hush|hosh|sense|gyan)\s+"
         r"(?:ache|ase|firche)|kotha\s+bol(?:che|tese)|shara\s+dicche)\b",
         re.I,
     ),
 )
 
-_NEG_ABNORMAL_BREATHING_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"\b(?:no|without|not\s+having)\s+"
-        r"(?:difficulty\s+breathing|breathing\s+difficulty|trouble\s+breathing|"
-        r"shortness\s+of\s+breath|respiratory\s+distress)\b",
-        re.I,
-    ),
-    re.compile(r"(?:শ্বাসকষ্ট|শ্বাস\s*নিতে\s*কষ্ট)\s*(?:নেই|নাই|না)"),
-    re.compile(
-        r"\b(?:shashkoshto|shash\s+koshto|shash\s+kosto)\s+(?:nai|nei|na)\b",
-        re.I,
-    ),
-)
-_ABNORMAL_OR_NEG_NORMAL_BREATHING_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"\b(?:(?:not|never|no\s+longer|isn'?t|aren'?t)\s+"
-        r"(?:breathing(?:\s+normally)?|normal\s+breathing)|"
-        r"breathing\s+(?:is\s+)?(?:not|isn'?t)\s+(?:normal|fine|okay)|"
-        r"(?:no|stopped|ceased)\s+breathing|"
-        r"(?:cannot|can'?t|unable\s+to)\s+breathe|"
-        r"difficulty\s+breathing|trouble\s+breathing|breathing\s+difficulty|"
-        r"shortness\s+of\s+breath|labored\s+breathing|abnormal\s+breathing|"
-        r"gasping)\b",
-        re.I,
-    ),
-    re.compile(
-        r"(?:শ্বাস(?:-প্রশ্বাস)?\s*(?:স্বাভাবিক|ঠিক(?:\s*আছে)?)\s*(?:না|নয়|নয়|নেই|নাই)|"
-        r"শ্বাস\s*(?:নিচ্ছে\s*না|বন্ধ|নিতে\s*পারছে\s*না|আটকে\s*যাচ্ছে|কষ্ট)|"
-        r"শ্বাসকষ্ট)"
-    ),
-    re.compile(
-        r"\b(?:shash(?:\s+proshash)?\s+(?:normal|thik(?:\s+ache)?)\s+"
-        r"(?:na|noy|nai|nei)|"
-        r"shash\s+(?:niche|nitche|nitese|nite\s+parche)\s+na|"
-        r"shash\s+bondho|"
-        r"shashkoshto|shash\s+koshto|shash\s+kosto)\b",
-        re.I,
-    ),
-)
-_POS_NORMAL_BREATHING_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"\b(?:breathing\s+(?:is\s+)?(?:normal|normally|fine|regular)|"
-        r"normal\s+breathing)\b",
-        re.I,
-    ),
-    re.compile(r"(?:শ্বাস(?:-প্রশ্বাস)?\s*(?:স্বাভাবিক|ঠিক\s*আছে))"),
-    re.compile(r"\bshash(?:\s+proshash)?\s+(?:normal|thik\s+ache|thik\s+ase)\b", re.I),
+# ---------------------------------------------------------------------------
+# SR-06 fail-safe breathing evaluation (PARTIAL — documented trade-off):
+#   1. "Definitely normal breathing" is accepted ONLY when the ENTIRE input
+#      (after normalizing case, spacing, and at most one final '.' or '।')
+#      exactly matches DEFINITE_NORMAL_BREATHING_CLAUSES. There is NO clause-
+#      based acceptance of normal breathing.
+#   2. Otherwise, difficulty detection inspects each clause (negated ability,
+#      absent breathing, negated normal, or unnegated difficulty with strict
+#      whole-word negation boundaries).
+#   3. Any other input that mentions breathing (multi-clause reports with other
+#      symptoms, hedges, contrast/condition words, tag questions without '?',
+#      past/reported speech, or extra words) is "uncertain" and escalates.
+# ---------------------------------------------------------------------------
+
+DEFINITE_NORMAL_BREATHING_CLAUSES: frozenset[str] = frozenset(
+    _normalize_whole_input_for_normal(item)
+    for item in (
+        # Plain English normal / negated-difficulty statements
+        "breathing is normal",
+        "normal breathing",
+        "breathing normally",
+        "patient is breathing normally",
+        "patient breathing is normal",
+        "no trouble breathing",
+        "no breathing trouble",
+        "no difficulty breathing",
+        "no breathing difficulty",
+        "not having trouble breathing",
+        "not having difficulty breathing",
+        "breathing without difficulty",
+        "breathing without trouble",
+        "patient has no difficulty breathing",
+        "patient has no trouble breathing",
+        # Plain Bangla normal / negated-difficulty statements
+        "শ্বাস স্বাভাবিক",
+        "শ্বাস স্বাভাবিক আছে",
+        "শ্বাস ঠিক আছে",
+        "শ্বাস-প্রশ্বাস স্বাভাবিক",
+        "শ্বাস-প্রশ্বাস স্বাভাবিক আছে",
+        "স্বাভাবিকভাবে শ্বাস নিচ্ছে",
+        "সহজে শ্বাস নিচ্ছে",
+        "সহজে শ্বাস নিতে পারছে",
+        "শ্বাসকষ্ট নেই",
+        "শ্বাসকষ্ট নাই",
+        "কোনো শ্বাসকষ্ট নেই",
+        "কোন শ্বাসকষ্ট নেই",
+        "শ্বাসকষ্ট হচ্ছে না",
+        "শ্বাসকষ্ট হয়নি",
+        "শ্বাসকষ্ট একদম নেই",
+        "শ্বাসকষ্ট মোটেও নেই",
+        "শ্বাস নিতে কষ্ট নেই",
+        "শ্বাস নিতে কষ্ট নাই",
+        "শ্বাস নিতে কষ্ট হচ্ছে না",
+        "শ্বাস নিতে কোনো কষ্ট নেই",
+        "শ্বাস নিতে কোনো কষ্ট হচ্ছে না",
+        "শ্বাস নিতে কষ্ট হয় না",
+        "শ্বাস নিতে কষ্ট পাচ্ছে না",
+        "শ্বাস নিতে কষ্ট লাগছে না",
+        "শ্বাস নিতে কষ্ট হয়নি",
+        "শ্বাস নিতে কষ্ট হয় নি",
+        "শ্বাস নিতে মোটেও কষ্ট হচ্ছে না",
+        "রোগীর শ্বাস নিতে কষ্ট পাচ্ছে না",
+        "রোগীর শ্বাস নিতে কষ্ট হচ্ছে না",
+        "শ্বাস নিতে সমস্যা নেই",
+        "শ্বাস নিতে সমস্যা হচ্ছে না",
+        "শ্বাস নিতে অসুবিধা নেই",
+        "শ্বাস নিতে অসুবিধা হচ্ছে না",
+        "শ্বাস-প্রশ্বাসে কোনো কষ্ট নেই",
+        "শাস নিতে কষ্ট হচ্ছে না",
+        # Plain Banglish normal / negated-difficulty statements
+        "shash normal",
+        "shash normal ache",
+        "shash thik ache",
+        "shash thik ase",
+        "shash thikmoto nicche",
+        "shashkoshto nai",
+        "shashkoshto nei",
+        "kono shashkoshto nai",
+        "shashkoshto hocche na",
+        "shashkoshto hoche na",
+        "shashkoshto hoyni",
+        "shashkoshto moteo nai",
+        "no shashkoshto",
+        "shash nite koshto nai",
+        "shash nite koshto nei",
+        "shash nite kosto nai",
+        "shash nite kosto nei",
+        "shash nite kono koshto nai",
+        "shash nite kono koshto nei",
+        "shash nite koshto hocche na",
+        "shash nite koshto hoche na",
+        "shash nite kosto hosse na",
+        "shash nite kosto hotese na",
+        "shash nite koshto hocchena",
+        "shash nite koshto lagche na",
+        "shash nite koshto pacche na",
+        "shash nite koshto hoyni",
+        "shash nite somossa nai",
+        "shash nite somossa hocche na",
+        "shash nite problem nai",
+        "shash nite trouble nei",
+        "shas nite kosto hoche na",
+        "sas nite koshto nai",
+    )
 )
 
 _UNCERTAINTY_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"\b(?:not\s+sure|unsure|uncertain|unclear|maybe|possibly|might\s+be|"
-        r"don'?t\s+know|hard\s+to\s+tell|can'?t\s+tell)\b",
+    _compile_nfc(
+        r"\b(?:not\s+sure|unsure|uncertain|unclear|not\s+clear|maybe|may\s+be|"
+        r"might(?:\s+be)?|could\s+be|possibly|probably|perhaps|seems?(?:\s+to)?|"
+        r"appears?(?:\s+to)?|looks?\s+like|i\s+(?:think|guess|suppose)|likely|"
+        r"unlikely|don'?t\s+know|do\s+not\s+know|hard\s+to\s+(?:tell|say)|"
+        r"can'?t\s+tell|cannot\s+tell|can\s+not\s+tell|whether|somewhat|"
+        r"kind\s+of|sort\s+of)\b",
         re.I,
     ),
-    re.compile(
-        r"(?:নিশ্চিত\s*না|জানি\s*না|বলতে\s*পারছি\s*না|হয়তো|হয়তো|মনে\s*হয়|মনে\s*হয়|"
-        r"বোঝা\s*যাচ্ছে\s*না)"
+    _compile_nfc(
+        _BN_WB_L + r"(?:নিশ্চিত\s+(?:না|নই|নয়|নয়)|"
+        r"শিওর\s+(?:না|নই|নয়|নয়)|"
+        r"জানি\s+না|জানিনা|"
+        r"বলতে\s+পার(?:ছি|ব|তেছি)\s+না|"
+        r"হয়তো|হয়তো|সম্ভবত|বোধহয়|বোধহয়|"
+        r"মনে\s+(?:হয়|হয়|হচ্ছে)|"
+        r"(?:হতে|থাকতে|হয়ে\s+থাকতে|হয়ে\s+থাকতে)\s+পারে|"
+        r"বোঝা\s+যাচ্ছে\s+না|বুঝতে\s+পার(?:ছি|তেছি)\s+না|"
+        r"কি\s+না|কিনা|কী\s+না|কীনা|নাকি|"
+        r"মোটামুটি|একটু\s+যেন|সন্দেহ|কি|কী)" + _BN_WB_R
     ),
-    re.compile(
-        r"\b(?:nishchit\s+na|janina|jani\s+na|bolte\s+parchi\s+na|hoyto|"
-        r"mone\s+hoy|bujha\s+jacche\s+na)\b",
+    _compile_nfc(
+        r"\b(?:nishchit\s+(?:na|noi|noy)|nischit\s+(?:na|noi|noy)|"
+        r"sure\s+(?:na|noi|noy)|shior\s+na|sior\s+na|"
+        r"janina|jani\s+na|bolte\s+(?:parchi|partesi|parbo)\s+na|"
+        r"hoyto|hoito|shombhoboto|sombhoboto|bodhhoy|bodhoy|"
+        r"mone\s+(?:hoy|hoi|hocche|hoche|hosse)|"
+        r"(?:hote|hoite|thakte)\s+pare|"
+        r"(?:bujha|bojha)\s+jacche\s+na|bujhte\s+(?:parchi|partesi)\s+na|"
+        r"ki\s+na|kina|naki|motamuti|ki)\b",
         re.I,
     ),
+    _compile_nfc(
+        r"^\s*(?:is|are|was|were|does|do|did|can|could)\s+"
+        r"(?:the\s+patient\s+|he\s+|she\s+|they\s+)?"
+        r"(?:breathing|breath|conscious|unconscious|having)\b",
+        re.I,
+    ),
+)
+
+# Negated ability / absent breathing ("cannot breathe", "not breathing") -> abnormal
+_BREATH_NEG_ABILITY_PATTERNS: tuple[re.Pattern[str], ...] = (
+    _compile_nfc(
+        r"\b(?:(?:cannot|can\s+not|can'?t|could\s+not|couldn'?t|"
+        r"unable\s+to|not\s+able\s+to|failing\s+to|struggling\s+to)\s+"
+        r"(?:properly\s+|well\s+|even\s+)?(?:breathe?|catch\s+(?:a|his|her|their)?\s*breath)|"
+        r"(?:not|never|no\s+longer|isn'?t|aren'?t|wasn'?t)\s+"
+        r"breathing(?:\s+(?:normally|properly|well|at\s+all))?|"
+        r"(?:no|stopped|ceased|without)\s+breathing"
+        r"(?!\s+(?:difficulty|difficulties|trouble|problem|problems|distress|issue|issues)\b)|"
+        r"(?:hardly|barely)\s+breathing)\b",
+        re.I,
+    ),
+    _compile_nfc(
+        _BN_WB_L + r"(?:(?:শ্বাস(?:\s*-?\s*প্রশ্বাস)?|শাস|দম)\s+"
+        r"(?:(?:একদম|একটুও|আর|এখন|ঠিকমতো|ঠিক\s+মতো|ভালোভাবে|ভালভাবে|"
+        r"ভালো\s+করে|স্বাভাবিকভাবে|কোনোভাবেই|কোনভাবেই)\s+)*"
+        r"(?:নিতে|টানতে|ফেলতে)\s+"
+        r"(?:(?:একদম|একটুও|আর|এখন|ঠিকমতো|ঠিক\s+মতো|ভালোভাবে|ভালভাবে|"
+        r"ভালো\s+করে|স্বাভাবিকভাবে|কোনোভাবেই|কোনভাবেই)\s+)*"
+        r"(?:পারছে|পারছি|পারছেন|পারতেছে|পারতেছি|পারতেছেন|পারে|পারি|পারেন|"
+        r"পারলো|পারল|পারবে|পারছেই)\s+(?:না|নি)" + _BN_WB_R + r"|"
+        r"(?:শ্বাস(?:\s*-?\s*প্রশ্বাস)?|শাস|দম)\s+"
+        r"(?:(?:একদম|একটুও|আর|এখন|ঠিকমতো|ঠিক\s+মতো|স্বাভাবিকভাবে)\s+)*"
+        r"(?:নিচ্ছে|নিচ্ছি|নিচ্ছেন|নিতেছে|নেয়|নেয়|নেন|নিচ্ছেই|চলছে|চলছেই)\s+"
+        r"(?:না|নি)" + _BN_WB_R + r"|"
+        r"(?:শ্বাস(?:\s*-?\s*প্রশ্বাস)?|শাস|দম)\s+"
+        r"(?:(?:একদম|আর|এখন)\s+)*(?:নেই|নাই)" + _BN_WB_R + r"(?!\s*(?:কষ্ট|সমস্যা|অসুবিধা)))"
+    ),
+    _compile_nfc(
+        r"\b(?:(?:(?:shash|shas|sas|shaash)(?:\s+proshash)?|dom)\s+"
+        r"(?:(?:ekdom|ektuo|ar|ekhon|thikmoto|thik\s+moto|bhalo\s+kore|"
+        r"valo\s+kore|bhalobhabe|valobhabe|properly)\s+)*"
+        r"(?:nite|tante|felte)\s+"
+        r"(?:(?:ekdom|ektuo|ar|ekhon|thikmoto|thik\s+moto|bhalo\s+kore|"
+        r"valo\s+kore|bhalobhabe|valobhabe|properly)\s+)*"
+        r"(?:parche|parchi|parchen|parse|parsi|parsen|partese|partesi|"
+        r"partesen|parteche|partechi|partechen|pare|pari|paren|parlo|parbe)"
+        r"(?:\s+(?:na|ni)|(?:na|ni))\b|"
+        r"(?:breathe?|breathing)\s+(?:korte\s+)?"
+        r"(?:parche|parchi|parchen|parse|parsi|partese|parteche|pare|pari)"
+        r"(?:\s+(?:na|ni)|(?:na|ni))\b|"
+        r"(?:(?:shash|shas|sas|shaash)(?:\s+proshash)?|dom)\s+"
+        r"(?:(?:ekdom|ektuo|ar|ekhon|thikmoto|thik\s+moto)\s+)*"
+        r"(?:nicche|niche|nitche|nicchen|nicchi|nitese|nitesi|nitesen|ney|nen|"
+        r"cholche|choltese)(?:\s+(?:na|ni)|(?:na|ni))\b|"
+        r"(?:shash|shas|sas|shaash|dom)\s+(?:(?:ekdom|ar|ekhon)\s+)*(?:nai|nei)\b)",
+        re.I,
+    ),
+)
+
+# Negated normal breathing quality ("breathing is not normal") -> abnormal
+_BREATH_NEG_NORMAL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    _compile_nfc(
+        r"\b(?:breathing\s+(?:is\s+|was\s+)?(?:not|isn'?t|wasn'?t|no\s+longer|never)\s+"
+        r"(?:normal|fine|okay|ok|regular|good|steady)|"
+        r"(?:not|never|no\s+longer|isn'?t)\s+normal\s+breathing)\b",
+        re.I,
+    ),
+    _compile_nfc(
+        _BN_WB_L + r"(?:শ্বাস(?:\s*-?\s*প্রশ্বাস)?|শাস)\s+"
+        r"(?:(?:একদম|এখন|আর|তেমন)\s+)*"
+        r"(?:স্বাভাবিক|ঠিক(?:\s+(?:আছে|মতো\s+(?:চলছে|নিচ্ছে)))?|ভালো(?:\s+আছে)?)\s+"
+        r"(?:না|নয়|নয়|নেই|নাই|নি)" + _BN_WB_R
+    ),
+    _compile_nfc(
+        r"\b(?:shash|shas|sas|shaash)(?:\s+proshash)?\s+"
+        r"(?:(?:ekdom|ekhon|ar|temon)\s+)*"
+        r"(?:normal|thik(?:\s+(?:ache|ase|moto\s+(?:cholche|nicche|niche)))?|"
+        r"bhalo(?:\s+(?:ache|ase))?|valo(?:\s+(?:ache|ase))?)\s+"
+        r"(?:na|noy|noi|nai|nei|ni)\b",
+        re.I,
+    ),
+)
+
+# Unnegated breathing difficulty / distress ("trouble breathing") -> abnormal
+_BREATH_DIFFICULTY_PATTERNS: tuple[re.Pattern[str], ...] = (
+    _compile_nfc(
+        r"\b(?:difficulty(?:\s+(?:in\s+)?)?breathing|"
+        r"breathing\s+(?:difficulty|difficulties|trouble|problem|problems|distress)|"
+        r"trouble\s+breathing|shortness\s+of\s+breath|short\s+of\s+breath|"
+        r"out\s+of\s+breath|labored\s+breathing|laboured\s+breathing|"
+        r"abnormal\s+breathing|heavy\s+breathing|rapid\s+breathing|"
+        r"gasping|wheezing|choking|suffocating|respiratory\s+distress|"
+        r"struggling\s+for\s+air)\b",
+        re.I,
+    ),
+    _compile_nfc(
+        _BN_WB_L + r"(?:(?:শ্বাস(?:\s*-?\s*প্রশ্বাসে?)?|শ্বাসে|শাসে|শাস)\s+"
+        r"(?:(?:নিতে|টানতে|ফেলতে)\s+)?"
+        r"(?:(?:খুব|অনেক|তীব্র|প্রচণ্ড|ভীষণ|একটু|হালকা)\s+)*"
+        r"(?:কষ্ট|সমস্যা|অসুবিধা|চাপ)|"
+        r"(?:শ্বাস(?:\s*-?\s*প্রশ্বাস)?|শাস)\s+"
+        r"(?:আটকে\s+(?:যাচ্ছে|আসছে|গেছে)|বন্ধ(?:\s+(?:হয়ে|হয়ে)\s+(?:যাচ্ছে|আসছে|গেছে))?)|"
+        r"দম\s+(?:বন্ধ(?:\s+(?:হয়ে|হয়ে)\s+(?:যাচ্ছে|আসছে|গেছে))?|"
+        r"আটকে\s+(?:যাচ্ছে|আসছে|গেছে)|"
+        r"নিতে\s+(?:(?:খুব|অনেক|তীব্র|একটু)\s+)*(?:কষ্ট|সমস্যা|অসুবিধা)|"
+        r"ফুরিয়ে\s+(?:আসছে|যাচ্ছে)|ফুরিয়ে\s+(?:আসছে|যাচ্ছে))|"
+        r"শ্বাসকষ্ট|হাঁপাচ্ছে|হাপাচ্ছে|হাঁপানি)" + _BN_WB_R
+    ),
+    _compile_nfc(
+        r"\b(?:(?:shash|shas|sas|shaash)(?:\s+proshash)?\s+"
+        r"(?:(?:nite|tante|felte)\s+)?"
+        r"(?:(?:khub|onek|tibro|beshi|ektu|halka)\s+)*"
+        r"(?:koshto|kosto|somossa|shomossha|somosha|oshubidha|osubidha|"
+        r"problem|trouble|difficulty)|"
+        r"(?:shash|shas|sas|shaash)(?:\s+proshash)?\s+"
+        r"(?:atke\s+(?:jacche|asche|geche|jasse)|bondho)|"
+        r"dom\s+(?:bondho|atke\s+(?:jacche|asche|geche|jasse)|"
+        r"nite\s+(?:(?:khub|onek|ektu)\s+)*(?:koshto|kosto|somossa|problem))|"
+        r"shashkoshto|shashkosto|shaskoshto|saskoshto|hapacche|hapachhe|hapasse)\b",
+        re.I,
+    ),
+)
+
+# Any mention of breathing (used so every non-difficulty, non-exact-normal
+# breathing clause escalates safely as "uncertain").
+_BREATH_MENTION_RE = _compile_nfc(
+    r"(?:\b(?:breath|breathe|breathing|shash|shas|sas|shaash|dom|"
+    r"shashkoshto|shashkosto|shaskoshto|saskoshto)\b|"
+    + _BN_WB_L
+    + r"(?:শ্বাস(?:\s*-?\s*প্রশ্বাসে?)?|শ্বাসে|শ্বাসকষ্ট|শাসে|শাস|দম|হাঁপাচ্ছে|হাপাচ্ছে|হাঁপানি)"
+    + _BN_WB_R
+    + r")",
+    re.I,
+)
+
+# Strict whole-word negation markers (never matching words merely starting with
+# Bangla "না"/"নি" like "নাক", "নিচে", "নামছে", "নিজের").
+_WHOLE_WORD_NEGATION_RE = _compile_nfc(
+    r"(?:\b(?:not|no|never|without|isn'?t|aren'?t|wasn'?t|doesn'?t|don'?t|"
+    r"can'?t|cannot|couldn'?t|na|nai|nei|ni|noy|noi|hoyni|hoini|haini|"
+    r"paini|lageni|koreni|hocchena|hochena|hossena|lagchena|pacchena)\b|"
+    + _BN_WB_L
+    + r"(?:না|নাই|নেই|নি|নয়|নয়|হয়নি|হয়নি|পাইনি|পায়নি|পায়নি|লাগেনি|করেনি)"
+    + _BN_WB_R
+    + r")",
+    re.I,
 )
 
 _STATED_AGE_RE = re.compile(
@@ -320,19 +610,6 @@ _STATED_AGE_RE = re.compile(
     r"\bboyosh\s*(\d{1,3})\b|"
     r"(?:বয়স|বয়স)\s*(\d{1,3})|"
     r"(\d{1,3})\s*বছর)",
-    re.IGNORECASE,
-)
-
-# Simple cue check for whether a clause contains recognized intake content
-# (location/age/known symptom words) vs completely unrecognized phrasing.
-_KNOWN_INTAKE_CLAUSE_RE = re.compile(
-    r"(?:\b(?:chest\s+pain|bleeding|burn|fracture|fever|headache|dizziness|"
-    r"vomiting|seizure|poisoning|allergic|abdominal|weakness|injury|accident|"
-    r"mirpur|dhanmondi|mohakhali|gulshan|banani|badda|farmgate|shahbagh|"
-    r"uttara|gabtoli|agargaon|shyamoli|mohammadpur|kalabagan|panthapath|"
-    r"tejgaon|azimpur|pallabi|kazipara|shewrapara|kallyanpur)\b|"
-    r"(?:বুকে\s*ব্যথা|রক্তপাত|পুড়ে|পোড়া|ভাঙা|জ্বর|মাথাব্যথা|বমি|খিঁচুনি|"
-    r"মিরপুর|ধানমন্ডি|মহাখালী|গুলশান|বনানী|বাড্ডা|ফার্মগেট|শাহবাগ|উত্তরা))",
     re.IGNORECASE,
 )
 
@@ -915,15 +1192,81 @@ def _classify_clause_consciousness(clause: str) -> str | None:
     return None
 
 
-def _classify_clause_breathing(clause: str) -> str | None:
-    """Return 'normal', 'abnormal', or None using negation-first precedence."""
-    if _matches_any(clause, _NEG_ABNORMAL_BREATHING_PATTERNS):
-        return "normal"
-    if _matches_any(clause, _ABNORMAL_OR_NEG_NORMAL_BREATHING_PATTERNS):
+_BreathingClauseOutcome = Literal[
+    "uncertain",
+    "abnormal",
+    "none",
+]
+
+
+def _strip_patterns(text: str, patterns: Sequence[re.Pattern[str]]) -> str:
+    """Remove matched spans from text so remaining cues can be inspected."""
+    remaining = text
+    for pattern in patterns:
+        remaining = pattern.sub(" ", remaining)
+    return remaining
+
+
+def _is_uncertain_or_question(clause: str) -> bool:
+    """Detect questions, hedging, or uncertainty markers."""
+    return "?" in clause or _matches_any(clause, _UNCERTAINTY_PATTERNS)
+
+
+_SUBCLAUSE_CONJUNCTION_RE = _compile_nfc(
+    r"(?:\b(?:and|ar|ebong)\b|" + _BN_WB_L + r"(?:এবং|আর|ও)" + _BN_WB_R + r")",
+    re.I,
+)
+
+
+def _has_unnegated_difficulty_segment(
+    clause_without_consciousness: str,
+) -> bool:
+    """Return True if any sub-clause has difficulty without whole-word negation."""
+    segments = [
+        seg.strip()
+        for seg in _SUBCLAUSE_CONJUNCTION_RE.split(clause_without_consciousness)
+        if seg.strip()
+    ]
+    return any(
+        _matches_any(seg, _BREATH_DIFFICULTY_PATTERNS)
+        and _WHOLE_WORD_NEGATION_RE.search(seg) is None
+        for seg in segments
+    )
+
+
+def _evaluate_breathing_clause(clause: str) -> _BreathingClauseOutcome:
+    """Evaluate one clause for breathing difficulty or uncertain breathing mention.
+
+    Never returns ``normal``; definite normal breathing is accepted only at the
+    whole-input level in ``check_sr06_field_conflicts``.
+    """
+    normalized = _nfc(clause)
+
+    # 1. Question, hedging, or uncertainty -> escalate as uncertain.
+    if _is_uncertain_or_question(normalized):
+        return "uncertain"
+
+    # 2. Negated ability / absent breathing / negated normal quality -> abnormal.
+    if _matches_any(normalized, _BREATH_NEG_ABILITY_PATTERNS) or _matches_any(
+        normalized, _BREATH_NEG_NORMAL_PATTERNS
+    ):
         return "abnormal"
-    if _matches_any(clause, _POS_NORMAL_BREATHING_PATTERNS):
-        return "normal"
-    return None
+
+    # 3. Unnegated difficulty / distress -> abnormal (whole-word negation guard).
+    if _matches_any(normalized, _BREATH_DIFFICULTY_PATTERNS):
+        without_consciousness = _strip_patterns(
+            normalized,
+            (*_NEG_UNCONSCIOUS_PATTERNS, *_NEG_CONSCIOUS_PATTERNS),
+        )
+        if _has_unnegated_difficulty_segment(without_consciousness):
+            return "abnormal"
+        return "uncertain"
+
+    # 4. Any other clause mentioning breathing MUST escalate as uncertain.
+    if _BREATH_MENTION_RE.search(normalized) is not None:
+        return "uncertain"
+
+    return "none"
 
 
 def _check_structured_field_contradictions(
@@ -1037,70 +1380,66 @@ def check_sr06_field_conflicts(
     uncertain = False
     has_unrecognized_clause = False
     if source_text and source_text.strip():
-        text = source_text.strip()
-        clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(text) if c.strip()]
+        text = _nfc(source_text.strip())
+        if _normalize_whole_input_for_normal(text) in DEFINITE_NORMAL_BREATHING_CLAUSES:
+            # Whole input is an exact plain normal breathing statement.
+            if fields.breathing in {Breathing.ABSENT, Breathing.DIFFICULT}:
+                conflicts.append("text_normal_breathing_vs_extracted_abnormal")
+        else:
+            clauses = _split_clauses(text)
+            cons_polarities: set[str] = set()
+            has_breathing_difficulty = False
+            for clause in clauses:
+                if _is_uncertain_or_question(clause):
+                    uncertain = True
+                    continue
 
-        cons_polarities: set[str] = set()
-        breath_polarities: set[str] = set()
-        for clause in clauses:
-            clause_uncertain = _matches_any(clause, _UNCERTAINTY_PATTERNS)
-            if clause_uncertain:
-                uncertain = True
-            c_pol = _classify_clause_consciousness(clause)
-            if c_pol is not None:
-                cons_polarities.add(c_pol)
-            b_pol = _classify_clause_breathing(clause)
-            if b_pol is not None:
-                breath_polarities.add(b_pol)
-            has_age = _STATED_AGE_RE.search(clause) is not None
-            has_known_intake = _KNOWN_INTAKE_CLAUSE_RE.search(clause) is not None
-            if (
-                not clause_uncertain
-                and c_pol is None
-                and b_pol is None
-                and not has_age
-                and not has_known_intake
+                c_pol = _classify_clause_consciousness(clause)
+                if c_pol is not None:
+                    cons_polarities.add(c_pol)
+
+                b_outcome = _evaluate_breathing_clause(clause)
+                if b_outcome == "uncertain":
+                    uncertain = True
+                    continue
+                if b_outcome == "abnormal":
+                    has_breathing_difficulty = True
+
+                has_age = _STATED_AGE_RE.search(clause) is not None
+                if c_pol is None and b_outcome == "none" and not has_age:
+                    has_unrecognized_clause = True
+
+            if cons_polarities == {"conscious", "unconscious"}:
+                conflicts.append("conscious_vs_unconscious_in_text")
+            elif (
+                cons_polarities == {"unconscious"}
+                and fields.consciousness is Consciousness.CONSCIOUS
             ):
-                has_unrecognized_clause = True
+                conflicts.append("text_unconscious_vs_extracted_conscious")
+            elif (
+                cons_polarities == {"conscious"}
+                and fields.consciousness is Consciousness.UNCONSCIOUS
+            ):
+                conflicts.append("text_conscious_vs_extracted_unconscious")
 
-        if cons_polarities == {"conscious", "unconscious"}:
-            conflicts.append("conscious_vs_unconscious_in_text")
-        elif (
-            cons_polarities == {"unconscious"}
-            and fields.consciousness is Consciousness.CONSCIOUS
-        ):
-            conflicts.append("text_unconscious_vs_extracted_conscious")
-        elif (
-            cons_polarities == {"conscious"}
-            and fields.consciousness is Consciousness.UNCONSCIOUS
-        ):
-            conflicts.append("text_conscious_vs_extracted_unconscious")
+            if has_breathing_difficulty and fields.breathing is Breathing.NORMAL:
+                conflicts.append("text_abnormal_breathing_vs_extracted_normal")
 
-        if breath_polarities == {"normal", "abnormal"}:
-            conflicts.append("normal_vs_abnormal_breathing_in_text")
-        elif breath_polarities == {"abnormal"} and fields.breathing is Breathing.NORMAL:
-            conflicts.append("text_abnormal_breathing_vs_extracted_normal")
-        elif breath_polarities == {"normal"} and fields.breathing in {
-            Breathing.ABSENT,
-            Breathing.DIFFICULT,
-        }:
-            conflicts.append("text_normal_breathing_vs_extracted_abnormal")
-
-        stated_ages: set[int] = set()
-        for match in _STATED_AGE_RE.finditer(text):
-            raw_num = next((grp for grp in match.groups() if grp is not None), None)
-            if raw_num is not None:
-                age_val = int(raw_num)
-                if 0 <= age_val <= 120:
-                    stated_ages.add(age_val)
-        if len(stated_ages) > 1:
-            conflicts.append("conflicting_ages_in_text")
-        elif (
-            len(stated_ages) == 1
-            and fields.age_years is not None
-            and fields.age_years not in stated_ages
-        ):
-            conflicts.append("text_age_vs_extracted_age")
+            stated_ages: set[int] = set()
+            for match in _STATED_AGE_RE.finditer(text):
+                raw_num = next((grp for grp in match.groups() if grp is not None), None)
+                if raw_num is not None:
+                    age_val = int(raw_num)
+                    if 0 <= age_val <= 120:
+                        stated_ages.add(age_val)
+            if len(stated_ages) > 1:
+                conflicts.append("conflicting_ages_in_text")
+            elif (
+                len(stated_ages) == 1
+                and fields.age_years is not None
+                and fields.age_years not in stated_ages
+            ):
+                conflicts.append("text_age_vs_extracted_age")
 
     if conflicts:
         return RuleOutcome(
@@ -1554,19 +1893,30 @@ def check_sr11_ambulance_availability(
             detail=f"Selected ambulance '{selected_id}' is also in excluded list.",
         )
 
-    if ambulance_catalog is not None:
-        record = ambulance_catalog.get(selected_id)
-        if record is None or record.status is not AmbulanceStatus.AVAILABLE:
-            return RuleOutcome(
-                rule_id="SR-11",
-                passed=False,
-                flag="ineligible_ambulance_selected",
-                blocked=True,
-                detail=(
-                    f"Selected ambulance '{selected_id}' is missing from catalog "
-                    "or not available."
-                ),
-            )
+    if ambulance_catalog is None:
+        return RuleOutcome(
+            rule_id="SR-11",
+            passed=False,
+            flag="unverified_resource",
+            blocked=True,
+            detail=(
+                f"Selected ambulance '{selected_id}' cannot be verified because "
+                "ambulance_catalog is missing."
+            ),
+        )
+
+    record = ambulance_catalog.get(selected_id)
+    if record is None or record.status is not AmbulanceStatus.AVAILABLE:
+        return RuleOutcome(
+            rule_id="SR-11",
+            passed=False,
+            flag="ineligible_ambulance_selected",
+            blocked=True,
+            detail=(
+                f"Selected ambulance '{selected_id}' is missing from catalog "
+                "or not available."
+            ),
+        )
 
     return RuleOutcome(rule_id="SR-11", passed=True)
 
@@ -1650,19 +2000,32 @@ def check_sr13_hospital_eligibility(
                 blocked=True,
                 detail=f"Ranked hospital '{cand.hospital_id}' is also excluded.",
             )
-        if hospital_catalog is not None:
-            record = hospital_catalog.get(cand.hospital_id)
-            if record is None or not _is_hospital_eligible(record, required):
-                return RuleOutcome(
-                    rule_id="SR-13",
-                    passed=False,
-                    flag="ineligible_hospital_selected",
-                    blocked=True,
-                    detail=(
-                        f"Ranked hospital '{cand.hospital_id}' does not satisfy "
-                        "ED-active, open, capacity>0, and required-facility filters."
-                    ),
-                )
+
+    if hospital_catalog is None:
+        return RuleOutcome(
+            rule_id="SR-13",
+            passed=False,
+            flag="unverified_resource",
+            blocked=True,
+            detail=(
+                "Ranked hospitals cannot be verified because hospital_catalog "
+                "is missing."
+            ),
+        )
+
+    for cand in hosp.ranked:
+        record = hospital_catalog.get(cand.hospital_id)
+        if record is None or not _is_hospital_eligible(record, required):
+            return RuleOutcome(
+                rule_id="SR-13",
+                passed=False,
+                flag="ineligible_hospital_selected",
+                blocked=True,
+                detail=(
+                    f"Ranked hospital '{cand.hospital_id}' does not satisfy "
+                    "ED-active, open, capacity>0, and required-facility filters."
+                ),
+            )
 
     return RuleOutcome(rule_id="SR-13", passed=True)
 
@@ -1702,12 +2065,43 @@ def check_sr15_no_eligible_substitution(
     ambulance_catalog: Mapping[str, AmbulanceInfo] | None = None,
     hospital_catalog: Mapping[str, HospitalInfo] | None = None,
 ) -> RuleOutcome:
-    """SR-15: When no resource is eligible, recommend none; never substitute."""
-    if ambulance_catalog is not None and draft.ambulance is not None:
+    """SR-15: When no resource is eligible, recommend none; never substitute.
+
+    Fails closed (``unverified_resource``) whenever a selected ambulance or
+    ranked hospital is present and its verification catalog is absent.
+    """
+    if (
+        draft.ambulance is not None
+        and draft.ambulance.selected_ambulance_id is None
+        and draft.ambulance.selected_route is not None
+    ):
+        return RuleOutcome(
+            rule_id="SR-15",
+            passed=False,
+            flag="ineligible_substitution",
+            blocked=True,
+            detail="Route attached even though no ambulance was selected.",
+        )
+
+    if (
+        draft.ambulance is not None
+        and draft.ambulance.selected_ambulance_id is not None
+    ):
+        if ambulance_catalog is None:
+            return RuleOutcome(
+                rule_id="SR-15",
+                passed=False,
+                flag="unverified_resource",
+                blocked=True,
+                detail=(
+                    "Cannot verify absence of ambulance substitution because "
+                    "ambulance_catalog is missing."
+                ),
+            )
         any_avail = any(
             a.status is AmbulanceStatus.AVAILABLE for a in ambulance_catalog.values()
         )
-        if not any_avail and draft.ambulance.selected_ambulance_id is not None:
+        if not any_avail:
             return RuleOutcome(
                 rule_id="SR-15",
                 passed=False,
@@ -1716,12 +2110,23 @@ def check_sr15_no_eligible_substitution(
                 detail="Substituted an ineligible ambulance when none are available.",
             )
 
-    if hospital_catalog is not None and draft.hospitals is not None:
+    if draft.hospitals is not None and draft.hospitals.ranked:
+        if hospital_catalog is None:
+            return RuleOutcome(
+                rule_id="SR-15",
+                passed=False,
+                flag="unverified_resource",
+                blocked=True,
+                detail=(
+                    "Cannot verify absence of hospital substitution because "
+                    "hospital_catalog is missing."
+                ),
+            )
         required = list(draft.hospitals.required_facilities)
         any_eligible = any(
             _is_hospital_eligible(h, required) for h in hospital_catalog.values()
         )
-        if not any_eligible and draft.hospitals.ranked:
+        if not any_eligible:
             return RuleOutcome(
                 rule_id="SR-15",
                 passed=False,
@@ -1731,14 +2136,6 @@ def check_sr15_no_eligible_substitution(
             )
 
     if draft.ambulance is not None and draft.ambulance.selected_ambulance_id is None:
-        if draft.ambulance.selected_route is not None:
-            return RuleOutcome(
-                rule_id="SR-15",
-                passed=False,
-                flag="ineligible_substitution",
-                blocked=True,
-                detail="Route attached even though no ambulance was selected.",
-            )
         return RuleOutcome(
             rule_id="SR-15",
             passed=True,
@@ -2113,6 +2510,8 @@ __all__ = [
     "ALLOWED_AUDIO_SUFFIXES",
     "ALLOWED_FLAG_CODES",
     "ALLOWED_SYMPTOM_CODES",
+    "CONTRAST_SPLIT_WORDS",
+    "DEFINITE_NORMAL_BREATHING_CLAUSES",
     "DeterministicSafetyValidator",
     "RuleOutcome",
     "SafetyContext",

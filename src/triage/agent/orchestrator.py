@@ -95,6 +95,7 @@ from triage.safety.rules import (
 _TERMINAL_STATUSES = frozenset(
     {CaseStatus.APPROVED, CaseStatus.REJECTED, CaseStatus.FAILED}
 )
+_RECOMPUTABLE_STATUSES = frozenset({CaseStatus.PROCESSING, CaseStatus.PENDING_REVIEW})
 
 
 def _utc_now() -> datetime:
@@ -552,20 +553,36 @@ class TriageOrchestrator:
         summary_sources: Sequence[RetrievedChunk] = sources
         if safety.blocked:
             flag_set = set(merged_flags)
-            if flag_set & {
-                "llm_unverified_value",
-                "ineligible_ambulance_selected",
-                "unreachable_resource_selected",
-                "ineligible_substitution",
-            }:
+            rule_set = set(safety.rule_ids)
+            unverified_both = (
+                "unverified_resource" in flag_set
+                and "SR-11" not in rule_set
+                and "SR-13" not in rule_set
+            )
+            if (
+                flag_set
+                & {
+                    "llm_unverified_value",
+                    "ineligible_ambulance_selected",
+                    "unreachable_resource_selected",
+                    "ineligible_substitution",
+                }
+                or ("unverified_resource" in flag_set and "SR-11" in rule_set)
+                or unverified_both
+            ):
                 summary_ambulance = None
-            if flag_set & {
-                "llm_unverified_value",
-                "ineligible_hospital_selected",
-                "unreachable_resource_selected",
-                "ineligible_substitution",
-                "nondeterministic_required_facilities",
-            }:
+            if (
+                flag_set
+                & {
+                    "llm_unverified_value",
+                    "ineligible_hospital_selected",
+                    "unreachable_resource_selected",
+                    "ineligible_substitution",
+                    "nondeterministic_required_facilities",
+                }
+                or ("unverified_resource" in flag_set and "SR-13" in rule_set)
+                or unverified_both
+            ):
                 summary_hospitals = None
             if flag_set & {"invalid_citation", "unapproved_free_text"}:
                 summary_sources = []
@@ -666,8 +683,26 @@ class TriageOrchestrator:
             status=CaseStatus.PENDING_REVIEW,
         )
 
+    def _validate_process_entry(self, case: CaseRecord) -> None:
+        """Fail fast before any save or audit write when case status is invalid."""
+        if case.status is not CaseStatus.RECEIVED:
+            raise ConflictError(
+                f"Case '{case.case_id}' is {case.status.value}; "
+                "only received cases can be processed"
+            )
+        if self._case_repo is not None:
+            stored = self._case_repo.get(case.case_id)
+            if stored is None:
+                raise NotFoundError(f"Case '{case.case_id}' not found")
+            if stored.status is not CaseStatus.RECEIVED:
+                raise ConflictError(
+                    f"Case '{case.case_id}' is {stored.status.value}; "
+                    "only received cases can be processed"
+                )
+
     def process(self, case: CaseRecord) -> OrchestrationResult:
         """Execute the fixed deterministic pipeline for a newly received case."""
+        self._validate_process_entry(case)
         correlation_id = str(uuid4())
         events: list[AuditEvent] = []
         flags: list[str] = []
@@ -681,7 +716,7 @@ class TriageOrchestrator:
             payload={"input_type": case.input_type.value},
             correlation_id=correlation_id,
         )
-        if self._case_repo is not None and case.status is CaseStatus.RECEIVED:
+        if self._case_repo is not None:
             self._case_repo.set_status(case.case_id, CaseStatus.PROCESSING)
 
         # Step 2: optional transcribe_audio for audio inputs
@@ -846,9 +881,10 @@ class TriageOrchestrator:
         existing = self._case_repo.get(case_id)
         if existing is None:
             raise NotFoundError(f"Case '{case_id}' not found")
-        if existing.status in _TERMINAL_STATUSES:
+        if existing.status not in _RECOMPUTABLE_STATUSES:
             raise ConflictError(
-                f"Case '{case_id}' is {existing.status.value} and cannot be recomputed"
+                f"Case '{case_id}' is {existing.status.value}; only processing or "
+                "pending_review cases can be recomputed"
             )
 
         correlation_id = str(uuid4())
